@@ -20,6 +20,7 @@ from sqlglot import exp
 
 from backend.mcp_middleware.ast_firewall import FirewallResult
 from backend.mcp_middleware.auth_header import ImmutableExecutionScope, MiddlewareError
+from backend.mcp_middleware.pruning import values_for, years_for
 from backend.mcp_middleware.registry import (
     TERM_SCOPED_VIEWS,
     VIRTUAL_TABLES,
@@ -255,62 +256,6 @@ def _branch_acl(
     return list(dict.fromkeys(acl_notes)), sorted(unauthorized_classes)
 
 
-def _extract_target_years(
-    where_node: exp.Expression | None,
-    fallback_ast: exp.Expression | None,
-    default_year: int,
-) -> list[int]:
-    """
-    Multi-year partition pruning (`p_year_ids: Array(UInt32)`):
-    Extracts explicit `school_year_id` (EQ / IN / BETWEEN) or `school_year_label` ('2024-2025' -> 2025)
-    predicates from the enclosing SELECT (falling back to the outer AST for CTEs).
-    Defaults to `[default_year]` (current school year 2026) when unspecified!
-    """
-    import re
-
-    def _scan(node: exp.Expression | None) -> list[int]:
-        if node is None:
-            return []
-        yrs: set[int] = set(_extract_int_column_values(node, "school_year_id", set(range(2020, 2036))))
-        for btw in node.find_all(exp.Between):
-            if isinstance(btw.this, exp.Column) and btw.this.name.lower() == "school_year_id":
-                lo, hi = btw.args.get("low"), btw.args.get("high")
-                if isinstance(lo, exp.Literal) and lo.is_int and isinstance(hi, exp.Literal) and hi.is_int:
-                    for y in range(max(2020, int(lo.this)), min(2036, int(hi.this) + 1)):
-                        yrs.add(y)
-        for lbl in _extract_str_column_values(node, "school_year_label"):
-            m = re.search(r"20\d{2}\s*[-–/]\s*(20\d{2})", lbl)
-            if m:
-                yrs.add(int(m.group(1)))
-            else:
-                m2 = re.search(r"(20\d{2})", lbl)
-                if m2:
-                    yrs.add(int(m2.group(1)))
-        for like_expr in node.find_all((exp.Like, exp.ILike)):
-            if isinstance(like_expr.this, exp.Column) and like_expr.this.name.lower() == "school_year_label" and isinstance(like_expr.expression, exp.Literal):
-                m = re.search(r"20\d{2}\s*[-–/]\s*(20\d{2})", str(like_expr.expression.this))
-                if m:
-                    yrs.add(int(m.group(1)))
-        return sorted(yrs)
-
-    local_years = _scan(where_node)
-    if local_years:
-        return local_years
-    global_years = _scan(fallback_ast)
-    if global_years:
-        return global_years
-    return [int(default_year)]
-
-
-def _enclosing_select(node: exp.Expression) -> exp.Select | None:
-    cur = node.parent
-    while cur is not None:
-        if isinstance(cur, exp.Select):
-            return cur
-        cur = cur.parent
-    return None
-
-
 def intersect_and_rewrite_ast(
     fw: FirewallResult,
     scope: ImmutableExecutionScope,
@@ -384,22 +329,23 @@ def intersect_and_rewrite_ast(
     rewrite_entries: list[dict[str, Any]] = []
     ch_tables = [t for t in ch_ast.find_all(exp.Table) if (t.name or "").lower() not in cte_set]
 
+    # Read every condition before the first table is replaced.
+    plans = [
+        (
+            values_for(t, "term_id", (1, 2)),
+            values_for(t, "school_id", intersected_schools),
+            years_for(t, int(scope.school_year_id)),
+        ) if VIRTUAL_TABLES[(t.name or "").lower()]["context"] == "school" else None
+        for t in ch_tables
+    ]
     for idx, ch_tbl in enumerate(ch_tables):
         vname = (ch_tbl.name or "").lower()
         view_name = VIRTUAL_TABLE_TO_VIEW[vname]
-        parent_select = _enclosing_select(ch_tbl)
-        where_node = parent_select.args.get("where") if parent_select is not None else None
 
         if VIRTUAL_TABLES[vname]["context"] == "school":
             bound_params["ctx_year"] = int(scope.school_year_id)
             # Partition pruning on term_id, school_id & multi-year school_year_id inside the View!
-            explicit_terms = _extract_int_column_values(where_node, "term_id", {1, 2})
-            term_ids = explicit_terms if explicit_terms else [1, 2]
-
-            explicit_schools = _extract_int_column_values(where_node, "school_id", set(intersected_schools))
-            table_schools = explicit_schools if explicit_schools else intersected_schools
-
-            table_years = _extract_target_years(where_node, fw.ast, int(scope.school_year_id))
+            term_ids, table_schools, table_years = plans[idx]
 
             s_param = f"t{idx}_schools"
             y_param = f"t{idx}_years"
@@ -434,7 +380,8 @@ def intersect_and_rewrite_ast(
             ]
             injected = {"injected_tenant_ids": intersected_schools}
 
-        ch_alias = ch_tbl.args.get("alias")
+        # Without an alias, `subject_scores.ck` would name a table that no longer exists.
+        ch_alias = ch_tbl.args.get("alias") or exp.TableAlias(this=exp.to_identifier(vname))
         ch_replacement = exp.Table(
             this=exp.Anonymous(this=view_name, expressions=ch_args),
             db=exp.Identifier(this="ai_mcp"),

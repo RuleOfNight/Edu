@@ -2,7 +2,8 @@
 Middleware Step 2 — SQL Transpiler, Zero-Trust AST Firewall & Semantic Registry Column Whitelist (`sqlglot`):
   1. Parses incoming LLM SQL into an Abstract Syntax Tree (AST).
   2. Rejects multi-statements (;), DDL/DML, SETTINGS, FORMAT, INTO OUTFILE, SELECT *, CROSS JOIN.
-  3. Blocks dangerous network/file/system functions (`url()`, `remote()`, `postgresql()`, `file()`, `s3()`, `sleep()`).
+  3. Blocks dangerous network/file/system functions (`url()`, `remote()`, `postgresql()`, `file()`, `s3()`, `sleep()`),
+     then refuses every function missing from `sql_functions.py`. Keeps `student_name` whole (`name_rules.py`).
   4. Enforces strict 7-Virtual-Table Allowlist from `semantic_registry.yaml` (0% access to `ai_core.*`, `ai_mcp.*`).
   5. Enforces strict Column Whitelist & Forbidden Hidden Column Trap (`leaked_guardian_phone_trap`, `guardian_phone`, etc.).
   6. Clamps or injects `LIMIT <= 200`.
@@ -19,12 +20,15 @@ import sqlglot
 from sqlglot import exp
 
 from backend.mcp_middleware.auth_header import MiddlewareError
+from backend.mcp_middleware.name_rules import check_names
 from backend.mcp_middleware.registry import (
     ALLOWED_COLUMNS_BY_VTABLE,
     FORBIDDEN_HIDDEN_COLUMNS,
     VIRTUAL_TABLE_TO_VIEW,
     VIRTUAL_TABLES,
 )
+
+from backend.mcp_middleware.sql_functions import refused_function
 
 ALLOWED_VIRTUAL_TABLES: set[str] = VIRTUAL_TABLE_TO_VIEW.keys()
 MAX_LIMIT_ROWS = 200
@@ -289,7 +293,19 @@ def parse_and_validate_sql(raw_sql: str, *, allowed_tables: list[str] | None = N
                 http_status=400,
                 details={"rule": "BLOCKED_FUNCTION", "function": fname},
             )
-    checks.append({"rule": "FUNCTION_ALLOWLIST", "status": "PASS", "detail": "0 hàm mạng/file/hệ thống bị cấm"})
+    unknown = refused_function(ast)
+    if unknown:
+        raise MiddlewareError(
+            f"AST FIREWALL CHẶN: Hàm `{unknown}()` không có trong danh sách được dùng.",
+            stage="STEP_2_AST_FIREWALL",
+            http_status=400,
+            details={
+                "rule": "FUNCTION_ALLOWLIST",
+                "function": unknown,
+                "recovery_hint": "Use common aggregate, rounding, conditional, text, date, array or window functions.",
+            },
+        )
+    checks.append({"rule": "FUNCTION_ALLOWLIST", "status": "PASS", "detail": "Mọi hàm đều thuộc danh sách được dùng"})
 
     # Check 8: Virtual Table Allowlist (blocks ai_core.*, ai_mcp.*, system.*)
     cte_names: set[str] = set()
@@ -415,6 +431,9 @@ def parse_and_validate_sql(raw_sql: str, *, allowed_tables: list[str] | None = N
                     http_status=400,
                     details={"rule": "COLUMN_WHITELIST", "invalid_column": cname},
                 )
+
+    check_names(ast)
+    checks.append({"rule": "STUDENT_NAME_STAYS_WHOLE", "status": "PASS", "detail": "Tên học sinh giữ nguyên cột"})
 
     dialect_fixes = _normalize_clickhouse_dialect_quirks(ast)
     if dialect_fixes:
