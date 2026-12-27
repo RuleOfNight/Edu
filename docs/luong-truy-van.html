@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Luồng truy vấn · Chat MCP</title>
+  <link rel="stylesheet" href="luong-truy-van/trang.css">
+  <link rel="stylesheet" href="luong-truy-van/core.css">
+</head>
+<body>
+<main>
+  <div class="lab-top">
+    <div class="lab-brand">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#08796f"/><path d="M8 9h6q3 0 3 3v9q0 3 3 3h4M17 16h7" fill="none" stroke="white" stroke-width="2"/><g fill="#c3ffdf"><circle cx="8" cy="9" r="3"/><circle cx="24" cy="16" r="3"/><circle cx="24" cy="24" r="3"/></g></svg>
+      <strong>Luồng truy vấn</strong>
+    </div>
+    <a href="/#chat" class="lab-live" id="lab-live" hidden>Thử trên web ↗</a>
+  </div>
+  <section id="core-lab" aria-label="Mô phỏng luồng truy vấn">
+    <div class="lab-title">
+      <div>
+        <h1 id="lab-question"></h1>
+        <p>Mô phỏng ngoại tuyến với dữ liệu mẫu. Trang này không gọi AI hay kết nối cơ sở dữ liệu.</p>
+      </div>
+      <label>Ví dụ
+        <select id="lab-case"></select>
+      </label>
+    </div>
+    <div class="lab-stage">
+      <aside class="lab-index panel" aria-label="Các bước mô phỏng">
+        <div id="lab-run"></div>
+        <div id="lab-steps"></div>
+        <div class="lab-repeat">
+          <button type="button" class="link" id="lab-reset">Làm lại từ đầu</button>
+        </div>
+      </aside>
+      <section class="lab-view panel">
+        <div class="lab-visual">
+          <canvas id="lab-network" aria-hidden="true"></canvas>
+          <div id="lab-nodes" aria-label="Luồng xử lý"></div>
+        </div>
+        <div class="lab-toolbar">
+          <button id="lab-play">Tự chạy</button>
+          <span id="lab-counter"></span>
+          <button id="lab-prev">← Trước</button>
+          <button id="lab-next" class="main">Tiếp →</button>
+        </div>
+        <div class="lab-content">
+          <article id="lab-copy" aria-live="polite" aria-atomic="true"></article>
+          <div id="lab-evidence"></div>
+        </div>
+      </section>
+    </div>
+    <div class="lab-notes"><span id="lab-reference"></span><span>← → để chuyển bước · Chọn một bước để dừng tự chạy.</span></div>
+  </section>
+  <footer class="lab-footer">
+    <a id="lab-architecture" href="kientrucdongian.html">Kiến trúc</a>
+    <a href="quyen-mcp.html">Phân quyền</a>
+    <a href="luong-truy-van/ban-hang-sqlite.html">Bán hàng SQLite</a>
+  </footer>
+</main>
+<script src="luong-truy-van/kich-ban.js"></script>
+<script src="luong-truy-van/so-do-core.js"></script>
+<script src="luong-truy-van/core.js"></script>
+</body>
+</html>

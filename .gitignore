@@ -1,0 +1,62 @@
+# Local environment and private keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python, SDK and dependency caches
+__pycache__/
+*.py[co]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+/build/
+/dist/
+/sdk/build/
+/sdk/dist/
+*.egg-info/
+node_modules/
+
+# Local data and database sidecars
+data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp
+
+# Local agent and editor configuration
+/.agents/
+/.claude/
+/.codex/
+/.cursor/
+/.gemini/
+/.gpc/
+/.vscode/
+/.mcp.json
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+
+# GPC runtime caches
+graphify-out/
+.agent-memory/

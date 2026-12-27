@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat MCP · Dữ liệu và tài liệu</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%230d9488'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Ctext x='18' y='22' text-anchor='middle' fill='white' font-family='Arial' font-weight='800' font-size='11'%3EMCP%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261227db" />
+  <link rel="stylesheet" href="/static/live-schema.css?v=20261227db" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">MCP</div>
+      <div>
+        <h1>Chat MCP</h1>
+        <p id="engine-status-text" role="status">Đang kết nối ClickHouse và MCP…</p>
+      </div>
+    </div>
+    <nav class="workspace-nav" aria-label="Khu vực làm việc">
+      <a href="#chat" data-workspace="chat" aria-current="page">Chat</a>
+      <a href="#schema" data-workspace="schema">Schema</a>
+      <a href="#mo-phong" data-workspace="simulation">Mô phỏng</a>
+    </nav>
+    <form class="apikey-bar" id="apikey-form" autocomplete="off">
+      <div class="apikey-field-group">
+        <select id="api-base-url" class="ctrl-select" aria-label="Nhà cung cấp API" title="Chọn nhà cung cấp và máy chủ">
+          <option value="https://api.kingofapi.store/v1" data-provider="kingofapi" data-default-model="gpt-6-luna">KingOfAPI VN · api.kingofapi.store/v1</option>
+          <option value="https://kingofapi.store/v1" data-provider="kingofapi" data-default-model="gpt-6-luna">KingOfAPI Global · kingofapi.store/v1</option>
+          <option value="https://api.anthropic.com" data-provider="anthropic" data-default-model="claude-haiku-4-5-20251001">Anthropic · api.anthropic.com</option>
+          <option value="https://api.kingofapi.store" data-provider="anthropic" data-default-model="claude-haiku-5-5">KingOfAPI VN · Anthropic Native</option>
+        </select>
+        <select id="api-model-input" class="ctrl-select model-input" aria-label="Chọn model" title="Chọn model">
+          <option value="gpt-6-luna" selected>gpt-6-luna</option>
+          <option value="claude-haiku-5-5">claude-haiku-5-5</option>
+          <option value="claude-haiku-4-5-20251001">claude-haiku-4-5-20251001</option>
+          <option value="claude-sonnet-4-5-20250929">claude-sonnet-4-5-20250929</option>
+          <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
+          <option value="claude-3-5-haiku-20241022">claude-3-5-haiku-20241022</option>
+          <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
+          <option value="gpt-4o">gpt-4o</option>
+        </select>
+
+        <div class="key-input-wrap">
+          <input
+            type="password"
+            id="api-key-input"
+            class="ctrl-input key-input"
+            placeholder="API key (tùy chọn)" aria-label="API key"
+            autocomplete="new-password"
+            spellcheck="false"
+          />
+          <button type="button" class="icon-btn" id="btn-toggle-key" title="Hiện hoặc ẩn khóa đang nhập" aria-label="Hiện khóa đang nhập" aria-pressed="false">👁</button>
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="btn-apply-key">Dùng khóa</button>
+        <button type="button" class="btn btn-ghost" id="btn-clear-key" hidden title="Xóa API Key khỏi RAM phiên này">Xóa khóa</button>
+      </div>
+
+      <div class="apikey-status-row">
+        <span class="key-badge idle" id="key-status-badge" role="status">Dùng cục bộ · Không cần khóa</span>
+      </div>
+    </form>
+  </header>
+
+  <section id="live-schema-panel" aria-label="Chọn schema cho MCP" hidden></section>
+  <section id="simulation-panel" aria-label="Mô phỏng ngoại tuyến" hidden>
+    <div class="simulation-bar">
+      <nav class="simulation-nav" aria-label="Chọn mô phỏng">
+        <a href="#mo-phong" data-src="/mo-phong/luong-truy-van.html">Luồng truy vấn</a>
+        <a href="#kien-truc" data-src="/mo-phong/kientrucdongian.html">Kiến trúc</a>
+        <a href="#phan-quyen" data-src="/mo-phong/quyen-mcp.html">Phân quyền MCP</a>
+        <a href="#ban-hang" data-src="/mo-phong/luong-truy-van/ban-hang-sqlite.html">Bán hàng SQLite</a>
+      </nav>
+      <span class="simulation-note">Dữ liệu mẫu · Không gọi API</span>
+      <a id="open-simulation" target="_blank" rel="noopener noreferrer">Mở riêng ↗</a>
+    </div>
+    <iframe id="simulation-frame" title="Mô phỏng truy vấn" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+  </section>
+
+  <main class="split-workspace" id="split-workspace">
+
+    <!-- ==================== LEFT PANE: LIVE STEP-BY-STEP LOGS ==================== -->
+    <aside class="logs-pane" id="logs-pane">
+      <div class="pane-header">
+        <div class="pane-title-wrap">
+          <span class="pane-title">Nhật ký truy vấn</span>
+          <span class="badge badge-blue" id="logs-count-badge">0 bước</span>
+        </div>
+        <div class="pane-actions">
+          <button type="button" class="btn btn-sm" id="btn-toggle-compact-json" title="Bật/tắt rút gọn System Prompt & Tools Schema để nhìn rõ messages & tool_calls">📦 JSON Gọn</button>
+          <button type="button" class="btn btn-sm" id="btn-zoom-logs" title="Phóng to toàn màn hình khung Logs (xem Request & Response song song 2 cột)">⤢ Phóng to</button>
+          <button type="button" class="btn btn-sm" id="btn-expand-logs" title="Mở rộng toàn bộ bước">Mở hết</button>
+          <button type="button" class="btn btn-sm" id="btn-collapse-logs" title="Thu gọn toàn bộ bước">Thu gọn</button>
+          <button type="button" class="btn btn-sm" id="btn-download-logs" disabled title="Tải toàn bộ Wire Trace dạng JSON">⬇ JSON</button>
+          <button type="button" class="btn btn-sm" id="btn-clear-logs" title="Xóa danh sách log hiện tại">🧹 Xóa</button>
+        </div>
+      </div>
+
+      <div class="logs-subbar">
+        <span id="logs-trace-info">Gửi câu hỏi hoặc chạy công cụ MCP để xem từng bước.</span>
+      </div>
+
+      <div class="logs-feed" id="logs-feed">
+        <div class="empty-state">
+          <div class="empty-title">Theo dõi một câu hỏi</div>
+          <ol class="trace-guide">
+            <li><b>Gửi câu hỏi</b><span>Ứng dụng tự chọn tài liệu, dữ liệu hoặc cả hai.</span></li>
+            <li><b>MCP kiểm tra quyền</b><span>Xem công cụ được gọi và tham số gửi tới máy chủ.</span></li>
+            <li><b>Kiểm tra kết quả</b><span>Xem nguồn tài liệu, câu truy vấn và thời gian xử lý.</span></li>
+          </ol>
+        </div>
+      </div>
+    </aside>
+
+    <div class="split-resizer" id="split-resizer" title="Kéo trái/phải để chỉnh độ rộng khung Logs"></div>
+
+    <!-- ==================== CENTER/MAIN PANE: CHAT + TABS ==================== -->
+    <section class="main-pane">
+      <!-- TAB BAR -->
+      <div class="main-tabbar">
+        <div class="tab-group" role="group" aria-label="Chat và công cụ">
+          <button type="button" class="tab-btn active" data-tab="chat" aria-pressed="true">Chat</button>
+          <button type="button" class="tab-btn" data-tab="documents" aria-pressed="false">Tài liệu</button>
+          <button type="button" class="tab-btn" data-tab="database" aria-pressed="false">Dữ liệu</button>
+          <button type="button" class="tab-btn" data-tab="tools" aria-pressed="false">Công cụ MCP</button>
+        </div>
+
+        <div class="persona-compact">
+          <span class="persona-dot" id="persona-dot"></span>
+          <select id="persona-select" class="ctrl-select persona-select" aria-label="Chọn vai trò đăng nhập"></select>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 1: CHAT PANEL ==================== -->
+      <div class="tab-content active" id="tab-chat">
+        <div class="persona-banner" id="persona-banner">
+          <div class="persona-banner-text" id="persona-summary">Đang nạp thông tin phân quyền...</div>
+          <button type="button" class="btn btn-sm" id="btn-new-session">Phiên chat mới</button>
+        </div>
+
+        <div class="chat-source-bar" id="chat-source-bar">
+          <span id="chat-source" role="status">Nguồn · Học vụ · ClickHouse</span>
+          <a href="#schema" id="chat-schema-link">Chọn schema</a>
+          <button type="button" class="btn btn-sm" id="chat-disconnect" hidden>Ngắt kết nối</button>
+          <button type="button" class="btn btn-sm" id="chat-school" hidden>Về học vụ</button>
+        </div>
+        <div class="quick-prompts" id="quick-prompts" aria-label="Câu hỏi mẫu"></div>
+
+        <div class="chat-messages" id="chat-messages">
+          <div class="chat-welcome">
+            <div class="welcome-title">Hỏi về tài liệu và dữ liệu học vụ</div>
+            <p>Nhập câu hỏi hoặc chọn một gợi ý rồi bấm <b>Gửi</b>. Chat tự tra tài liệu, truy vấn số liệu hoặc kết hợp cả hai theo quyền của bạn.</p>
+            <p>Bạn có thể tra tài liệu và hỏi số liệu đơn giản ngay. Với câu hỏi phức tạp, <b>Dùng khóa</b> để gửi yêu cầu tới mô hình đã chọn. Nhà cung cấp có thể tính phí.</p>
+          </div>
+        </div>
+
+        <form class="chat-composer" id="chat-form">
+          <input
+            type="text"
+            id="chat-input"
+            class="chat-input"
+            placeholder="Nhập câu hỏi của bạn…" aria-label="Câu hỏi cho AI"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn btn-primary btn-send" id="btn-send" disabled>Gửi</button>
+        </form>
+      </div>
+
+      <section class="tab-content" id="tab-documents" aria-label="Tài liệu dùng chung">
+        <div class="docs-head">
+          <div><h2 id="docs-title">Tài liệu</h2><p id="docs-status" role="status"></p></div>
+          <button type="button" class="btn btn-sm" id="docs-refresh">Làm mới</button>
+        </div>
+        <p id="docs-role"></p>
+        <div class="docs-actions" id="docs-actions" hidden>
+          <button type="button" class="btn btn-sm" id="docs-new">Tạo tệp</button>
+          <button type="button" class="btn btn-sm" id="docs-upload">Chọn tệp từ máy</button>
+          <input type="file" id="docs-file" accept=".txt,.md" hidden>
+          <span>.txt hoặc .md · UTF-8 · tối đa 256 KiB</span>
+        </div>
+        <div class="docs-body">
+          <div id="docs-list" aria-label="Danh sách tệp"></div>
+          <form id="docs-editor" autocomplete="off" hidden>
+            <label for="docs-name">Tên tệp</label>
+            <input type="text" id="docs-name" class="ctrl-input" placeholder="huong-dan.md" required>
+            <span id="docs-version"></span>
+            <label for="docs-text">Nội dung</label>
+            <textarea id="docs-text" rows="12" required placeholder="Nhập hoặc dán nội dung tài liệu dùng chung…" spellcheck="false"></textarea>
+            <div class="docs-actions">
+              <button type="submit" class="btn btn-primary" id="docs-save" hidden>Lưu tài liệu</button>
+              <button type="button" class="btn btn-sm" id="docs-reload" hidden>Đọc lại bản mới</button>
+              <span id="docs-note" role="status"></span>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: DATABASE EXPLORER ==================== -->
+      <div class="tab-content" id="tab-database">
+        <div class="db-toolbar">
+          <div class="db-tier-pills">
+            <button type="button" class="pill-btn active" data-tier="ai_core">📊 ai_core · Quản trị demo</button>
+            <button type="button" class="pill-btn" data-tier="ai_mcp">👁️ ClickHouse ai_mcp Views</button>
+            <button type="button" class="pill-btn" data-tier="postgres">🏦 PostgreSQL OLTP (29 bảng)</button>
+          </div>
+          <div class="db-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-run-sync">🔄 Chạy Đồng bộ 1 chiều (ETL)</button>
+          </div>
+        </div>
+
+        <div class="db-layout">
+          <div class="db-table-list" id="db-table-list">
+            <div class="muted-note">Đang tải danh sách bảng...</div>
+          </div>
+          <div class="db-data-view">
+            <div class="db-data-head">
+              <div>
+                <div class="db-cur-title" id="db-cur-title">Chọn 1 bảng ở cột bên trái</div>
+                <div class="db-cur-meta" id="db-cur-meta">Dữ liệu thật đọc trực tiếp từ Docker ClickHouse / PostgreSQL</div>
+              </div>
+              <input type="text" id="db-filter-input" class="ctrl-input db-filter" placeholder="Lọc nhanh trên bảng đang xem..." />
+            </div>
+            <div class="db-table-scroll" id="db-table-container">
+              <div class="muted-note" style="padding:20px;">Chọn 1 bảng để xem dữ liệu chi tiết.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 3: MCP TOOLS & BUSINESS DEFINITIONS ==================== -->
+      <div class="tab-content" id="tab-tools">
+        <div class="scroll-pad">
+          <div class="sec-card">
+            <div class="sec-card-head"><div>
+              <h3>Các công cụ MCP hoạt động thế nào?</h3>
+              <p>Chọn một câu hỏi để xem cách xử lý, tham số và ví dụ. AI chỉ gọi công cụ cần cho từng câu hỏi. Các ví dụ dùng quyền cô Lan, khi chạy thử hệ thống dùng vai trò bạn đang chọn.</p>
+              <p>Máy chủ xác minh JWT để biết người hỏi. Công cụ không nhận user_id từ AI. ClickHouse lọc dữ liệu theo ai_core.permission kể cả khi AI không gọi get_my_scope.</p>
+            </div></div>
+            <div id="tools-spec-grid"></div>
+          </div>
+          <div class="sec-card">
+            <div class="sec-card-head">
+              <div>
+                <h3>Chạy thử công cụ MCP</h3>
+                <p>Chạy thẳng JSON-RPC 2.0 với vai trò đang chọn để kiểm tra phản hồi của MCP học vụ.</p>
+              </div>
+            </div>
+            <div class="tool-runner">
+              <div class="tool-runner-row">
+                <button type="button" class="btn btn-sm" id="rls-example">Thử quyền lớp 10A2 · HK1</button>
+                <span class="muted-note">Đổi vai trò rồi chạy lại để so sánh các môn được xem.</span>
+              </div>
+              <div id="rls-result" aria-live="polite" hidden></div>
+              <div class="tool-runner-row">
+                <select id="lab-tool-select" class="ctrl-select">
+                  <option value="get_my_scope">get_my_scope()</option>
+                  <option value="describe_data">describe_data(query)</option>
+                  <option value="find_entities">find_entities(...)</option>
+                  <option value="query_data">query_data(sql, explanation)</option>
+                  <option value="search_documents">search_documents(query)</option>
+                  <option value="search_knowledge_rag">search_knowledge_rag(...)</option>
+                </select>
+                <button type="button" class="btn btn-primary" id="btn-run-lab-tool">▶ Chạy MCP Tool</button>
+              </div>
+              <textarea id="lab-tool-args" class="code-textarea" rows="4">{}</textarea>
+              <pre class="mini-output" id="lab-tool-output">Kết quả JSON-RPC trả về sẽ hiển thị tại đây và chi tiết Header/Body sẽ xuất hiện trong nhật ký.</pre>
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-card-head">
+              <div>
+                <h3>📏 Quy ước nghiệp vụ (<code class="inline">business_definitions</code>)</h3>
+                <p>Đây là từ điển cách tính cho các cụm từ thường gặp. Ví dụ một em có 5 dòng điểm môn học vẫn chỉ tính là 1 học sinh. Các quy ước này không cấp quyền đọc dữ liệu.</p>
+                <p>AI tra công thức theo tên qua <code>describe_data</code> khi cần, rồi dùng công thức để viết SQL cho <code>query_data</code>. Máy chủ không tự chèn quy ước vào mọi truy vấn. Để kiểm tra một câu trả lời, xem SQL thực tế trong nhật ký.</p>
+                <p>Danh sách bên dưới lấy từ cấu hình chung của demo. Khi chạy thử, máy chủ chỉ trả quy ước liên quan đến bảng bạn được phép xem.</p>
+              </div>
+            </div>
+            <div class="biz-grid" id="biz-defs-grid"></div>
+          </div>
+
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status">Đã sao chép!</div>
+  <script src="/static/mcp-guide.js?v=20261227db"></script>
+  <script src="/static/documents.js?v=20261227db"></script>
+  <script src="/static/live-database.js?v=20261227db"></script>
+  <script src="/static/main.js?v=20261227db"></script>
+  <script src="/static/live-schema.js?v=20261227db"></script>
+</body>
+</html>

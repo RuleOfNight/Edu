@@ -1,0 +1,14 @@
+{
+  "tenant_id": "works-a",
+  "issuer": "manufacturing-backend",
+  "audience": "assistant-core",
+  "keys": {"sample": "public.pem"},
+  "sources": {
+    "plant": {
+      "database": "plant.sqlite",
+      "tenant_columns": {"production_runs": "org", "factories": "org"},
+      "scope_columns": {"production_runs": ["factory_id"]},
+      "column_domains": {"factories": {"factory_name": "factory"}}
+    }
+  }
+}

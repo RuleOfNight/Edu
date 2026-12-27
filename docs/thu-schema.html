@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thử schema · Core 1.4.1</title>
+  <link rel="stylesheet" href="/core_demo.css">
+  <link rel="stylesheet" href="/docs/thu-schema.css">
+  <script src="/docs/thu-schema.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/" aria-label="Core 1.4.1, về trang truy vấn">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11 16 4l12 7-12 7z" fill="currentColor"/><path d="m4 16 12 7 12-7M4 21l12 7 12-7"/></svg>
+        Core <span class="version">1.4.1</span>
+      </a>
+      <h1>Thử schema</h1>
+      <nav aria-label="Điều hướng"><a href="/">Thử truy vấn</a><a href="/docs/luong-truy-van.html">Luồng truy vấn ↗</a></nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="card" aria-labelledby="source-label">
+      <div class="row">
+        <h2 id="source-label">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg>
+          Cấu trúc cơ sở dữ liệu
+        </h2>
+        <div class="actions">
+          <button type="button" id="sample">Dùng mẫu trường học</button>
+          <button type="button" id="toggle" aria-controls="editor" aria-expanded="false" class="primary">Nhập DDL (.sql)</button>
+        </div>
+      </div>
+      <form id="editor" hidden>
+        <fieldset id="inputs">
+          <div class="row">
+            <label for="sql">Dán DDL hoặc chọn tệp .sql (UTF-8, tối đa 512 KiB)</label>
+            <input id="file" type="file" accept=".sql" aria-label="Chọn tệp .sql">
+          </div>
+          <textarea id="sql" required rows="5" spellcheck="false" autocomplete="off" placeholder="CREATE TABLE lop_hoc (id INT PRIMARY KEY, ten VARCHAR(50));"></textarea>
+          <div class="row">
+            <label>Hệ cơ sở dữ liệu
+              <select id="dialect">
+                <option value="">Tự nhận diện</option>
+                <option value="postgres">PostgreSQL</option>
+                <option value="mysql">MySQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="clickhouse">ClickHouse</option>
+              </select>
+            </label>
+            <button type="submit" class="primary">Phân tích</button>
+          </div>
+        </fieldset>
+      </form>
+      <p class="note">Chỉ nhập DDL, không kèm dữ liệu. Core phân tích trên máy này, không thực thi SQL và không gọi AI.</p>
+      <p id="status" role="status" aria-atomic="true">Đang đọc schema mẫu…</p>
+      <div id="overview" hidden>
+        <div class="row"><strong id="source"></strong><div id="totals"></div></div>
+        <div id="clarify" hidden>
+          <p id="reason"></p>
+          <div class="actions" id="choices" role="group" aria-label="Chọn hệ đã xuất DDL"></div>
+        </div>
+      </div>
+    </section>
+    <section id="browser" aria-label="Khám phá schema" hidden>
+      <aside class="card" aria-labelledby="tables-label">
+        <div class="row"><h2 id="tables-label">Danh sách bảng</h2><span id="count" role="status"></span></div>
+        <input type="search" id="search" aria-label="Tìm bảng hoặc cột" placeholder="Tìm bảng hoặc cột…" autocomplete="off">
+        <div id="tables"></div>
+      </aside>
+      <article class="card" aria-labelledby="name">
+        <div class="row"><h2 id="name" tabindex="-1"></h2><span id="size"></span></div>
+        <dl id="keys"></dl>
+        <div class="grid" tabindex="0" role="region" aria-label="Danh sách cột">
+          <table>
+            <thead><tr><th scope="col">Tên cột</th><th scope="col">Kiểu dữ liệu</th><th scope="col">Cho phép NULL</th></tr></thead>
+            <tbody id="columns"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

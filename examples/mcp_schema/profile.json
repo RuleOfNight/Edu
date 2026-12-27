@@ -1,0 +1,32 @@
+{
+  "profiles": [{
+    "label": "Bán lẻ mẫu (dữ liệu giả lập, VND)",
+    "schema_file": "retail.sql",
+    "database": "retail.sqlite",
+    "tables": {
+      "orders": {
+        "label": "Đơn hàng",
+        "tenant_column": "tenant_id",
+        "scope_column": "branch_id",
+        "columns": {"amount": "Doanh thu", "status": "Trạng thái"},
+        "note": "Doanh thu mẫu là tổng giá trị đơn hàng (VND), tính cả đơn đang giao nếu không lọc trạng thái.",
+        "lookups": ["branches.name"]
+      },
+      "branches": {
+        "label": "Chi nhánh",
+        "tenant_column": "tenant_id",
+        "scope_column": "branch_id",
+        "columns": {"name": "Chi nhánh"}
+      }
+    },
+    "grants": {
+      "gd_minhtri": {"tenant": 1, "scopes": {"orders": [1, 2], "branches": [1, 2]}},
+      "ht_quocbao": {"tenant": 1, "scopes": {"orders": [1, 2], "branches": [1, 2]}},
+      "dp_songngu": {"tenant": 1, "scopes": {"orders": [2], "branches": [2]}},
+      "gvu_thuha": {"tenant": 1, "scopes": {"orders": [1], "branches": [1]}},
+      "gv_minhtuan": {"tenant": 1, "scopes": {"orders": [2], "branches": [2]}},
+      "gv_thilan": {"tenant": 1, "scopes": {"orders": [1], "branches": [1]}},
+      "gv_quochung": {"tenant": 2, "scopes": {"orders": [1], "branches": [1]}}
+    }
+  }]
+}

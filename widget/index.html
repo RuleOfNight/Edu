@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Trợ lý</title>
+  <link rel="stylesheet" href="chat.css">
+  <script src="chat.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="mark"><svg viewBox="0 0 32 32" width="28" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3Q17 15 29 16Q17 17 16 29Q15 17 3 16Q15 15 16 3Z"/><path d="M25 3v7M21.5 6.5h7"/></svg></div>
+    <div class="brand"><strong id="title">Trợ lý</strong><small id="status">Đang kết nối…</small></div>
+    <button id="close" aria-label="Thu nhỏ" title="Thu nhỏ"><svg width="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="m5 9 7 7 7-7"/></svg></button>
+  </header>
+  <main>
+    <section id="intro" hidden><h1>Bạn cần xem gì?</h1><p>Hỏi về dữ liệu trong phạm vi bạn được cấp quyền.</p><div id="choices"></div></section>
+    <div id="log" role="log" aria-live="polite"></div>
+  </main>
+  <footer>
+    <form>
+      <textarea rows="1" maxlength="4000" id="input" aria-label="Câu hỏi" placeholder="Nhập câu hỏi…" disabled></textarea>
+      <button id="send" type="submit" aria-label="Gửi" disabled><svg width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+      <button id="stop" aria-label="Dừng" type="button" hidden><svg width="16" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="currentColor" rx="2"/></svg></button>
+    </form>
+    <small>Kiểm tra số liệu trước khi ra quyết định.</small>
+  </footer>
+</body>
+</html>

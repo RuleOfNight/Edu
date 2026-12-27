@@ -1,0 +1,46 @@
+services:
+  core:
+    image: assistant-core:${ASSISTANT_TAG:-1.4.1-local}
+    build:
+      context: .
+      dockerfile: docker/Core.Dockerfile
+    ports:
+      - "127.0.0.1:${ASSISTANT_PORT:-8911}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    # Compose 2.30+. Use a dedicated, private credentials file per project.
+    # Raw values preserve literal dollar signs. Never pass the shared .env here.
+    env_file:
+      - path: ${ASSISTANT_SOURCES_ENV_FILE:-./data/assistant/${COMPOSE_PROJECT_NAME}/sources.env}
+        required: false
+        format: raw
+    environment:
+      ASSISTANT_CONFIG: /config/config.json
+      ASSISTANT_DB: ${ASSISTANT_DB:-/config/sample.sqlite}
+      ASSISTANT_DB_HOST: ${ASSISTANT_DB_HOST:-}
+      ASSISTANT_DB_PORT:  # Leave unset to use the driver default (5432 or 3306).
+      ASSISTANT_DB_USER: ${ASSISTANT_DB_USER:-}
+      ASSISTANT_DB_PASSWORD: ${ASSISTANT_DB_PASSWORD:-}
+      ASSISTANT_DB_TLS: ${ASSISTANT_DB_TLS:-1}
+      ASSISTANT_DB_CA:  # Optional CA certificate mounted under /config.
+      ASSISTANT_HISTORY: /state/history.sqlite
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      ASSISTANT_LLM_URL: ${ASSISTANT_LLM_URL:-}
+      ASSISTANT_LLM_KEY: ${ASSISTANT_LLM_KEY:-}
+      CH_HOST: ${ASSISTANT_CH_HOST:-}
+      CH_USER: ${ASSISTANT_CH_USER:-}
+      CH_PASSWORD: ${ASSISTANT_CH_PASSWORD:-}
+      CH_TLS: ${ASSISTANT_CH_TLS:-1}
+    volumes:
+      - ${ASSISTANT_PUBLIC_DIR:-./data/assistant/retail/public}:/config:ro
+      - history:/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+      start_period: 5s
+volumes:
+  history:

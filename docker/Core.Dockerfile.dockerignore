@@ -1,0 +1,22 @@
+# Only release files belong in this build context. Keep keys, data and tests out.
+**
+!docker/requirements.txt
+!assistant_core/__init__.py
+!assistant_core/access.py
+!assistant_core/data.py
+!assistant_core/connectors.py
+!assistant_core/relations.py
+!assistant_core/federation.py
+!assistant_core/planner.py
+!assistant_core/service.py
+!assistant_core/dialect.py
+!assistant_core/connection_mode.py
+!assistant_core/schema_import.py
+!assistant_core/onboard.py
+!assistant_core/proposal.py
+!assistant_core/review.py
+!sdk/assistant_lite/__init__.py
+!widget/assistant.js
+!widget/chat.js
+!widget/chat.css
+!widget/index.html

@@ -1,0 +1,21 @@
+{
+  "tenant_id": "logistics-a",
+  "issuer": "logistics-backend",
+  "audience": "assistant-core",
+  "keys": {"sample": "public.pem"},
+  "source": "sqlite",
+  "resources": {
+    "shipping_fees": {
+      "table": "Vận đơn",
+      "tenant_column": "Mã doanh nghiệp",
+      "label": "Phí vận chuyển",
+      "metric": "sum",
+      "value": "Phí giao hàng",
+      "unit": "đ",
+      "grain": "Một vận đơn với phí giao hàng tính bằng đồng",
+      "dimensions": ["Mã kho"],
+      "dimension_labels": {"Mã kho": "Kho"},
+      "keywords": ["phí vận chuyển", "phí giao hàng"]
+    }
+  }
+}

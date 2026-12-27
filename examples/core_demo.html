@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thử truy vấn dữ liệu · Core 1.4.1</title>
+  <link rel="stylesheet" href="/core_demo.css">
+  <script src="/core_demo.js" defer></script>
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
+    <symbol id="permissions" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11 16 4l12 7-12 7z" fill="currentColor"/><path d="m4 16 12 7 12-7M4 21l12 7 12-7"/></svg>
+        Core <span class="version">1.4.1</span>
+      </div>
+      <h1>Thử truy vấn dữ liệu</h1>
+      <span class="mode"><svg aria-hidden="true"><use href="#database"/></svg>Dữ liệu mẫu · Không gọi AI</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="workbench">
+      <form id="ask" class="card" aria-label="Truy vấn dữ liệu">
+        <div class="row">
+          <h2><label for="message">Đặt câu hỏi</label></h2>
+          <div id="scenarios" role="group" aria-label="Chọn bộ dữ liệu"></div>
+        </div>
+        <div class="composer">
+          <textarea id="message" rows="2" required maxlength="4000" disabled placeholder="Nhập câu hỏi của bạn…"></textarea>
+          <button class="primary" id="run" type="submit" disabled>Chạy <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 4 13 8-13 8Z" fill="currentColor"/></svg></button>
+        </div>
+        <p class="hint" id="suggestions-label">Bấm vào câu mẫu để chạy ngay</p>
+        <div id="suggestions" role="group" aria-labelledby="suggestions-label"></div>
+      </form>
+      <section class="card result" aria-labelledby="result-title">
+        <div class="row">
+          <h2 id="result-title"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 10v10"/></svg>Kết quả</h2>
+          <span id="stats"></span>
+        </div>
+        <div id="output" role="status" aria-atomic="true">
+          <noscript>Hãy bật JavaScript để truy vấn dữ liệu.</noscript>
+        </div>
+      </section>
+    </div>
+    <aside>
+      <section class="card scope" aria-labelledby="scope-title">
+        <h2 id="scope-title"><svg aria-hidden="true"><use href="#permissions"/></svg>Phạm vi dữ liệu</h2>
+        <p id="description"></p>
+        <h3>Nguồn dữ liệu</h3>
+        <ul id="sources"></ul>
+        <a class="schema" href="/schema">Thử phân tích schema <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </section>
+      <nav class="card" aria-label="Mô phỏng quy trình">
+        <h2>Mô phỏng quy trình</h2>
+        <p>Xem từng bước xử lý qua các ví dụ độc lập với kết quả truy vấn.</p>
+        <a href="/docs/luong-truy-van.html">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M9 6h8a3 3 0 1 1 0 6H7a3 3 0 1 0 0 6h8"/></svg>
+          Luồng truy vấn Core<svg aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+        <a href="/docs/luong-truy-van/ban-hang-sqlite.html">
+          <svg aria-hidden="true"><use href="#database"/></svg>
+          Bán hàng với SQLite<svg aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+        <a href="/docs/kientrucdongian.html">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M12 8v4m-7 4v-4h14v4"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/></svg>
+          Kiến trúc hệ thống<svg aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+        <a href="/docs/quyen-mcp.html">
+          <svg aria-hidden="true"><use href="#permissions"/></svg>
+          Kiểm tra quyền<svg aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+      </nav>
+    </aside>
+  </main>
+</body>
+</html>

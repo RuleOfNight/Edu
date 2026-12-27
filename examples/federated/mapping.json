@@ -1,0 +1,54 @@
+{
+  "tenant_id": "retail-a",
+  "issuer": "retail-backend",
+  "audience": "assistant-core",
+  "keys": {"sample": "public.pem"},
+  "sources": {
+    "shop": {
+      "source": "sqlite",
+      "database": "shop.sqlite",
+      "ddl": "shop.sql",
+      "tenant_columns": {"stores": "org"}
+    },
+    "ops": {
+      "source": "sqlite",
+      "database": "ops.sqlite",
+      "ddl": "ops.sql",
+      "tenant_columns": {"hubs": "org"}
+    }
+  },
+  "resources": {
+    "sales": {
+      "source_id": "shop",
+      "table": "orders",
+      "tenant_column": "org",
+      "dimensions": ["store_code"],
+      "lookups": {"zone": {"table": "stores", "column": "zone"}},
+      "dimension_domains": {"zone": "region"},
+      "dimension_labels": {"zone": "Khu vực"},
+      "value": "amount",
+      "date_column": "paid_at",
+      "metric": "sum",
+      "unit": "đ",
+      "label": "Doanh thu",
+      "keywords": ["doanh thu", "tiền bán hàng"],
+      "grain": "Mỗi đơn hàng đã thanh toán"
+    },
+    "freight": {
+      "source_id": "ops",
+      "table": "parcels",
+      "tenant_column": "org",
+      "dimensions": ["hub_id"],
+      "lookups": {"zone": {"table": "hubs", "column": "zone"}},
+      "dimension_domains": {"zone": "region"},
+      "dimension_labels": {"zone": "Khu vực"},
+      "value": "fee",
+      "date_column": "paid_at",
+      "metric": "sum",
+      "unit": "đ",
+      "label": "Phí vận chuyển",
+      "keywords": ["phí vận chuyển", "phí giao vận"],
+      "grain": "Mỗi kiện hàng đã thanh toán phí vận chuyển"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "version": 1, "tenant_id": "retail-a", "issuer": "retail-backend", "audience": "assistant-core",
+  "keys": {"sample": "public.pem"}, "source": "sqlite", "period_start_day": 26,
+  "resources": {
+    "revenue": {
+      "table":"sales", "grain":"Một hóa đơn đã thu tiền", "label":"Doanh thu", "unit":"đ",
+      "dimensions":{"branch_id":"string","team":"string"}, "dimension_labels":{"branch_id":"Chi nhánh"},
+      "columns":["branch_id","amount"], "value":"amount", "date_column":"paid_at",
+      "metric":"sum", "keywords":["doanh thu","tiền đã thu"]
+    },
+    "inventory": {
+      "table":"stock", "grain":"Số lượng khả dụng của một mặt hàng tại một chi nhánh", "label":"Tồn kho",
+      "unit":"sản phẩm", "dimensions":{"branch_id":"string"}, "dimension_labels":{"branch_id":"Chi nhánh"},
+      "columns":["branch_id","quantity"], "value":"quantity", "metric":"sum", "keywords":["tồn kho"]
+    },
+    "policy": {
+      "table":"documents", "grain":"Một điều khoản nghỉ phép theo chi nhánh", "label":"Chính sách nghỉ phép",
+      "dimensions":{"branch_id":"string"}, "columns":["content"], "value":"content",
+      "metric":"document", "keywords":["nghỉ phép","chính sách nghỉ phép"]
+    }
+  }
+}

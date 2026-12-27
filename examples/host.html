@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ứng dụng mẫu · Trợ lý</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f6;color:#18342f;font:15px/1.55 system-ui}
+header,main{padding:22px 5vw}header{display:flex;align-items:center;gap:12px;background:white;border-bottom:1px solid #dbe5df}
+b{display:grid;place-items:center;background:#116554;border-radius:12px;color:white;width:38px;height:38px}
+main{max-width:850px}nav{display:flex;gap:24px}a{color:#42615c;text-decoration:none;padding:12px 0}
+a[aria-current]{color:#116554;border-bottom:2px solid}section{margin-top:22px;border:1px solid #dde6e1;border-radius:16px;background:white;padding:22px}
+h1{font-size:24px;letter-spacing:-.5px;margin:20px 0 0}p{color:#536c67}button{border:none;border-radius:10px;padding:12px 18px;background:#116554;color:white;cursor:pointer;font:inherit}
+</style>
+<header><b>AT</b><strong id="company"></strong> · Dữ liệu mẫu</header>
+<main>
+  <nav><a href="#overview">Tổng quan</a><a href="#reports">Báo cáo</a><a href="#profile">Tài khoản</a></nav>
+  <h1></h1><section><strong id="label"></strong><p id="info"></p>
+  <button onclick="chat.open()">Hỏi trợ lý</button></section>
+</main>
+<script src="/widget/v1/assistant.js"></script>
+<script>
+const retail = '{{industry}}' === 'retail'
+company.textContent = retail ? 'An Tâm Retail' : 'Trường An Tâm'
+const chat = Assistant.mount({title:'Trợ lý An Tâm', csrf:'{{csrf}}', suggestions:retail ?
+  ['Doanh thu theo chi nhánh','Tồn kho tại HN','Chính sách nghỉ phép'] : ['Số học sinh theo lớp','Sĩ số lớp 6A']})
+function render() {
+  const i = Math.max(0,['#overview','#reports','#profile'].indexOf(location.hash))
+  const links = document.querySelectorAll('nav a')
+  links.forEach((a,j)=>a.toggleAttribute('aria-current',i===j))
+  document.querySelector('h1').textContent = links[i].textContent
+  label.textContent = [retail?'Quản lý chi nhánh':'Giáo viên chủ nhiệm','Chỉ tiêu khả dụng','Phạm vi truy cập'][i]
+  info.textContent = [retail?'Hà Nội và Hải Phòng':'Lớp 6A',retail?'Doanh thu, tồn kho và chính sách nghỉ phép':'Sĩ số theo lớp',
+    retail?'Doanh thu tại HN và HP. Tồn kho và nghỉ phép tại HN.':'Dữ liệu học sinh lớp 6A.'][i]
+}
+addEventListener('hashchange',render)
+render()
+</script>
+</html>

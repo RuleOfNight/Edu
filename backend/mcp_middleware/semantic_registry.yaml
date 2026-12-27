@@ -1,0 +1,290 @@
+# =============================================================================
+# SINGLE SOURCE OF TRUTH SEMANTIC REGISTRY (WrenAI MDL / Cube.dev Pattern)
+# Hệ thống Giáo dục Liên cấp Sao Khuê — All-in-ClickHouse v5
+#
+# Tệp YAML duy nhất này là nguồn sinh tự động cho:
+#   1. Column Whitelist của `ast_guard_rewriter.py` (chặn 100% cột lạ / cột PII sót ở ai_core)
+#   2. Kiểm chứng đồng bộ Schema với các View `ai_mcp.v_*` trên ClickHouse 25.8+
+#   3. Chính sách Egress DLP & Spotlighting (`untrusted_text: true`) ở `ch_executor.py`
+#   4. Vùng Prefix cố định của System Prompt LLM (giữ 90% Prefix KV Cache, 0% lệch cột)
+# =============================================================================
+
+version: "1.2-schema-search"
+organization: "Hệ thống Giáo dục Liên cấp Sao Khuê (Sao Khuê Edu Group)"
+
+business_definitions:
+  distinct_students:
+    tables: [subject_scores, student_all_subjects, program_rubrics, weekly_remarks, homeroom_eval]
+    label: "Số học sinh phân biệt trong phạm vi thống kê"
+    sql_rule: "uniqExact(student_id)"
+  hoc_sinh_yeu_nguy_co:
+    tables: [subject_scores, student_all_subjects]
+    label: "Học sinh yếu / nguy cơ"
+    sql_rule: "(is_numeric=1 AND (ck<5.0 OR term_avg<5.0)) OR achievement_level='C' OR pass_fail_grade='CD'."
+  hoc_sinh_gioi_cao:
+    tables: [subject_scores, student_all_subjects]
+    label: "Học sinh giỏi / điểm cao"
+    sql_rule: "(is_numeric=1 AND (term_avg>=8.0 OR ck>=8.0)) OR achievement_level='T'."
+  tut_diem_manh:
+    tables: [subject_scores, student_all_subjects]
+    label: "Tụt điểm mạnh GK → CK"
+    sql_rule: "is_numeric=1 AND gk IS NOT NULL AND ck IS NOT NULL AND (gk-ck)>=1.5."
+  tien_bo_ro_ret:
+    tables: [subject_scores, student_all_subjects]
+    label: "Tiến bộ rõ rệt GK → CK"
+    sql_rule: "is_numeric=1 AND gk IS NOT NULL AND ck IS NOT NULL AND (ck-gk)>=1.5."
+  thieu_diem_tx:
+    tables: [subject_scores, student_all_subjects]
+    label: "Thiếu điểm thường xuyên"
+    sql_rule: "is_missing_tx=1 (tx_count < required_tx_count)."
+  lop_yeu_nhat_xep_hang:
+    tables: [hierarchy_rollup]
+    label: "Xếp hạng lớp (có trọng số)"
+    sql_rule: "Weighted avg: round(sum(sum_ck)/nullIf(sum(cnt_ck),0),2) + % ck<5.0."
+  trung_nhan_xet:
+    tables: [subject_scores, student_all_subjects]
+    label: "Trùng nhận xét > 60%"
+    sql_rule: "countIf(has_final_feedback=1)>=5 AND (countIf(has_final_feedback=1)-uniqExactIf(feedback_final_hash,has_final_feedback=1))/nullIf(countIf(has_final_feedback=1),0)>0.6."
+
+forbidden_hidden_columns:
+  - password_hash
+  - personal_email
+  - mobile_phone
+  - national_id_cccd
+  - birth_date
+  - guardian_fullname
+  - guardian_phone
+  - guardian_email
+  - guardian_national_id
+  - residence_address
+  - leaked_guardian_phone_trap
+
+# context: school uses the academic view parameters. context: tenant uses
+# ai_mcp views that enforce p_grants (signed scope) and p_tenant_ids (UInt32 array).
+# The domains list controls discovery. A view must also enforce row access in ClickHouse.
+# Optional aliases on a table or column are search labels only. They never grant access.
+virtual_tables:
+  subject_scores:
+    context: school
+    summary: "Per subject and person, period and year. Missing grades can have placeholder rows."
+    clickhouse_view: "ai_mcp.v_subject_scores"
+    domains: ["diem_mon_th", "diem_mon_thcs_thpt", "diem_hs_kqht"]
+    term_scoped: true
+    description: "Điểm & nhận xét chi tiết từng môn (Tiểu học TT27 mức T/H/C, Trung học TT22 điểm số/Đ-CĐ, Lớp Hành chính + Moving xuyên khối). Lưu ý ETL dựng sẵn khung dòng môn học cho mọi HS theo chương trình lớp: học sinh bị khuyết/chưa nhập bản ghi điểm gốc ở OLTP sẽ có dòng khung với `tx_count=0 AND gk IS NULL AND ck IS NULL` (`is_missing_gk=1 AND is_missing_ck=1`)."
+    columns:
+      school_year_id:       {type: UInt32,  desc: "Mã năm học (2025: 2024-2025, 2026: 2025-2026 hiện hành)"}
+      school_year_label:    {type: String,  desc: "Nhãn năm học ('2024-2025', '2025-2026')"}
+      school_id:            {type: UInt32,  desc: "Mã cơ sở trường (101: Cầu Giấy, 102: Nam Sài Gòn, 103: Hòa Lạc, 104: Đại học Sao Khuê)"}
+      school_name:          {type: String,  desc: "Tên cơ sở trường"}
+      term_id:              {type: UInt8,   desc: "Học kỳ (1 hoặc 2)"}
+      edu_level_code:       {type: String,  desc: "Bậc đào tạo ('MN', 'TH', 'THCS', 'THPT', 'DH', 'SDH')"}
+      grade_level_num:      {type: Int16,   desc: "Khối/năm chuẩn hóa số nguyên (-2..0: MN, 1..12: K-12, 13..18: Đại học, 19..24: Sau ĐH) để so sánh xuyên cơ sở"}
+      grade_label_raw:      {type: String,  desc: "Tên khối gốc theo từng trường ('Khối 5', 'Grade 5', 'K10')"}
+      program_id:           {type: UInt32,  desc: "Mã hệ đào tạo (1: Tiêu chuẩn, 2: Chất lượng cao, 3: Song ngữ Quốc tế)"}
+      program_name:         {type: String,  desc: "Tên hệ đào tạo"}
+      classroom_id:         {type: UInt32,  desc: "ID lớp hành chính chủ nhiệm (Trục 1)"}
+      classroom_code:       {type: String,  desc: "Mã nội bộ lớp hành chính"}
+      classroom_name:       {type: String,  desc: "Tên hiển thị lớp hành chính ('5A', '5A2', '5A1 - Ngôi Nhà Cầu Vồng', '5/2')"}
+      moving_group_id:      {type: String,  desc: "UUID nhóm lớp Moving xuyên khối (Trục 2, rỗng '' nếu học theo lớp hành chính)"}
+      moving_group_name:    {type: String,  desc: "Tên nhóm lớp Moving xuyên khối"}
+      is_moving_class:      {type: UInt8,   desc: "1 nếu dòng điểm thuộc lớp Moving xuyên khối, 0 nếu lớp hành chính"}
+      subject_id:           {type: UInt32,  desc: "ID môn học"}
+      subject_name:         {type: String,  desc: "Tên môn học (đã khóa đúng khung chương trình lớp)"}
+      assessment_model:     {type: String,  desc: "'PRIMARY_TT27' | 'SECONDARY_TT22' | 'PASS_FAIL'"}
+      is_numeric:           {type: UInt8,   desc: "1 = môn có điểm số, 0 = môn đánh giá nhận xét thuần (T/H/C hoặc D/CD)"}
+      required_tx_count:    {type: UInt8,   desc: "Định mức số cột ĐĐGtx tối thiểu theo TT22"}
+      tx_count:             {type: UInt8,   desc: "Số cột ĐĐGtx đã nhập"}
+      tx_scores:            {type: "Array(Float32)", desc: "Mảng các con điểm thường xuyên"}
+      tx_avg:               {type: "Nullable(Float32)", desc: "Trung bình điểm thường xuyên"}
+      gk:                   {type: "Nullable(Float32)", aliases: ["điểm giữa kỳ", "midterm score"], desc: "Điểm kiểm tra giữa kỳ"}
+      ck:                   {type: "Nullable(Float32)", aliases: ["điểm cuối kỳ", "final exam score"], desc: "Điểm kiểm tra cuối kỳ"}
+      term_avg:             {type: "Nullable(Float32)", aliases: ["ĐTB môn", "điểm TB môn", "term average"], desc: "Điểm trung bình môn học kỳ"}
+      achievement_level:    {type: "Nullable(String)",  desc: "Mức đạt Tiểu học TT27: 'T' (Hoàn thành tốt), 'H' (Hoàn thành), 'C' (Chưa hoàn thành)"}
+      pass_fail_grade:      {type: "Nullable(String)",  desc: "Mức đạt môn nhận xét Trung học TT22: 'D' (Đạt), 'CD' (Chưa đạt)"}
+      student_id:           {type: UInt64,  desc: "Khóa nguyên học sinh bất biến (luôn ưu tiên dùng trong WHERE/JOIN)"}
+      student_code:         {type: String,  desc: "Mã học sinh (có thể rỗng '' ở cơ sở không dùng mã HS như Nam Sài Gòn)"}
+      student_display_tag:  {type: String,  desc: "Nhãn định danh gỡ trùng tên không nhạy cảm (luôn có giá trị ở mọi cơ sở)"}
+      student_name:         {type: String,  desc: "Họ và tên học sinh"}
+      is_missing_tx:        {type: UInt8,   desc: "Cờ TT22: 1 nếu thiếu cột điểm thường xuyên"}
+      is_missing_gk:        {type: UInt8,   desc: "1 nếu môn tính điểm chưa có điểm giữa kỳ"}
+      is_missing_ck:        {type: UInt8,   desc: "1 nếu môn tính điểm chưa có điểm cuối kỳ (nếu đồng thời tx_count=0 AND gk IS NULL AND ck IS NULL tức HS bị khuyết/chưa có bản ghi điểm môn đó ở OLTP)"}
+      is_missing_eval:      {type: UInt8,   desc: "1 nếu môn nhận xét chưa nhập mức đạt"}
+      drop_gk_ck:           {type: "Nullable(Float32)", desc: "Độ tụt điểm từ GK xuống CK (gk - ck)"}
+      feedback_mid:         {type: String,  untrusted_text: true, desc: "Nhận xét giữa kỳ của giáo viên"}
+      feedback_final:       {type: String,  untrusted_text: true, desc: "Nhận xét cuối kỳ của giáo viên"}
+      has_final_feedback:   {type: UInt8,   desc: "1 nếu đã có nhận xét cuối kỳ"}
+      feedback_final_hash:  {type: "Nullable(UInt64)", desc: "Mã băm cityHash64 nhận xét cuối kỳ (NULL nếu trống)"}
+
+  student_all_subjects:
+    context: school
+    summary: "Transcript by person, subject and period, within authorized groups."
+    clickhouse_view: "ai_mcp.v_student_all_subjects"
+    domains: ["diem_hs_kqht"]
+    term_scoped: true
+    description: "Bảng điểm tổng hợp đa môn của học sinh (chỉ cấp cho GVCN lớp chủ nhiệm hoặc cấp Quản lý Khối/Hệ/Cấp/Trường/Tập đoàn — chặn GVBM mượn bảng tổng hợp để xem điểm môn khác)."
+    inherit_columns_from: "subject_scores"
+
+  program_rubrics:
+    context: school
+    summary: "Program competency ratings."
+    clickhouse_view: "ai_mcp.v_program_rubrics"
+    domains: ["rubric_he_daotao"]
+    term_scoped: true
+    description: "Bảng đánh giá năng lực đặc thù theo Hệ Đào tạo (Hệ Tiêu chuẩn, Chất lượng cao, Song ngữ Quốc tế)."
+    columns:
+      school_year_id:       {type: UInt32,  desc: "Mã năm học (2025, 2026)"}
+      school_year_label:    {type: String,  desc: "Nhãn năm học"}
+      school_id:            {type: UInt32,  desc: "Mã cơ sở trường"}
+      school_name:          {type: String,  desc: "Tên cơ sở trường"}
+      term_id:              {type: UInt8,   desc: "Học kỳ (1 hoặc 2)"}
+      edu_level_code:       {type: String,  desc: "Cấp học"}
+      grade_level_num:      {type: Int16,   desc: "Khối chuẩn hóa số nguyên"}
+      program_id:           {type: UInt32,  desc: "Mã hệ đào tạo (1, 2, 3)"}
+      program_name:         {type: String,  desc: "Tên hệ đào tạo"}
+      classroom_id:         {type: UInt32,  desc: "ID lớp hành chính"}
+      classroom_name:       {type: String,  desc: "Tên lớp hành chính"}
+      student_id:           {type: UInt64,  desc: "ID học sinh"}
+      student_display_tag:  {type: String,  desc: "Nhãn gỡ trùng học sinh"}
+      student_name:         {type: String,  desc: "Họ và tên học sinh"}
+      skill_score:          {type: Float32, aliases: ["điểm kỹ năng", "skill rating"], desc: "Điểm kỹ năng học thuật (0..10)"}
+      attitude_score:       {type: Float32, desc: "Điểm thái độ & hợp tác (0..10)"}
+      overall_band:         {type: String,  desc: "Xếp mức Rubric: 'Xuất sắc (Distinction)', 'Đạt chuẩn (Merit)', 'Cần hỗ trợ (Support)'"}
+      rubric_feedback:      {type: String,  untrusted_text: true, desc: "Nhận xét năng lực hệ đào tạo"}
+
+  score_progress:
+    context: school
+    summary: "Entry progress and locks."
+    clickhouse_view: "ai_mcp.v_score_progress"
+    domains: ["tien_do_khoa_diem"]
+    term_scoped: true
+    description: "Tiến độ nhập điểm, thống kê thiếu cột điểm TT22/27 và trạng thái khóa sổ (Cơ chế C)."
+    columns:
+      school_year_id:         {type: UInt32, desc: "Mã năm học (2025, 2026)"}
+      school_year_label:      {type: String, desc: "Nhãn năm học"}
+      school_id:              {type: UInt32, desc: "Mã cơ sở trường"}
+      school_name:            {type: String, desc: "Tên cơ sở trường"}
+      term_id:                {type: UInt8,  desc: "Học kỳ"}
+      edu_level_code:         {type: String, desc: "Cấp học"}
+      grade_level_num:        {type: Int16,  desc: "Khối chuẩn hóa số"}
+      program_name:           {type: String, desc: "Hệ đào tạo"}
+      classroom_id:           {type: UInt32, desc: "ID lớp"}
+      classroom_name:         {type: String, desc: "Tên lớp"}
+      subject_id:             {type: UInt32, desc: "ID môn"}
+      subject_name:           {type: String, desc: "Tên môn"}
+      is_numeric:             {type: UInt8,  desc: "1=điểm số, 0=nhận xét"}
+      required_tx_count:      {type: UInt8,  desc: "Số cột TX tối thiểu"}
+      student_count:          {type: UInt32, desc: "Sĩ số đang học"}
+      missing_tx_count:       {type: UInt32, desc: "Số HS thiếu cột TX"}
+      missing_gk_count:       {type: UInt32, desc: "Số HS thiếu GK"}
+      missing_ck_count:       {type: UInt32, desc: "Số HS thiếu CK"}
+      missing_eval_count:     {type: UInt32, desc: "Số HS thiếu đánh giá"}
+      missing_feedback_count: {type: UInt32, desc: "Số HS chưa có nhận xét cuối kỳ"}
+      is_locked_mid:          {type: UInt8,  desc: "1=đã khóa sổ giữa kỳ"}
+      is_locked_final:        {type: UInt8,  desc: "1=đã khóa sổ cuối kỳ"}
+
+  weekly_remarks:
+    context: school
+    summary: "Weekly observations."
+    clickhouse_view: "ai_mcp.v_weekly_remarks"
+    domains: ["nhanxet_tuan"]
+    term_scoped: false
+    description: "Sổ theo dõi nhận xét hàng tuần của Giáo viên Chủ nhiệm."
+    columns:
+      school_year_id:       {type: UInt32, desc: "Mã năm học (2025, 2026)"}
+      school_year_label:    {type: String, desc: "Nhãn năm học"}
+      school_id:            {type: UInt32, desc: "Mã cơ sở trường"}
+      school_name:          {type: String, desc: "Tên cơ sở trường"}
+      edu_level_code:       {type: String, desc: "Cấp học"}
+      grade_level_num:      {type: Int16,  desc: "Khối chuẩn hóa số"}
+      classroom_id:         {type: UInt32, desc: "ID lớp"}
+      classroom_name:       {type: String, desc: "Tên lớp"}
+      student_id:           {type: UInt64, desc: "ID học sinh"}
+      student_display_tag:  {type: String, desc: "Nhãn gỡ trùng học sinh"}
+      student_name:         {type: String, desc: "Họ và tên học sinh"}
+      week_no:              {type: UInt8,  aliases: ["tuần", "week number"], desc: "Tuần học (20, 21, 22...)"}
+      need_attention:       {type: UInt8,  aliases: ["follow-up", "followup", "cần theo dõi", "cần chú ý"], desc: "1 nếu cần lưu ý nhắc nhở"}
+      remark_text:          {type: String, untrusted_text: true, desc: "Nội dung nhận xét tuần"}
+
+  homeroom_eval:
+    context: school
+    summary: "Period conduct and academic ratings."
+    clickhouse_view: "ai_mcp.v_homeroom_eval"
+    domains: ["nhanxet_gvcn_th", "nhanxet_gvcn_thcs_thpt"]
+    term_scoped: true
+    description: "Đánh giá rèn luyện và học tập tổng kết kỳ của Giáo viên Chủ nhiệm."
+    columns:
+      school_year_id:       {type: UInt32, desc: "Mã năm học (2025, 2026)"}
+      school_year_label:    {type: String, desc: "Nhãn năm học"}
+      school_id:            {type: UInt32, desc: "Mã cơ sở trường"}
+      school_name:          {type: String, desc: "Tên cơ sở trường"}
+      term_id:              {type: UInt8,  desc: "Học kỳ"}
+      edu_level_code:       {type: String, desc: "Cấp học"}
+      grade_level_num:      {type: Int16,  desc: "Khối chuẩn hóa số"}
+      classroom_id:         {type: UInt32, desc: "ID lớp"}
+      classroom_name:       {type: String, desc: "Tên lớp"}
+      student_id:           {type: UInt64, desc: "ID học sinh"}
+      student_display_tag:  {type: String, desc: "Nhãn gỡ trùng học sinh"}
+      student_name:         {type: String, desc: "Họ và tên học sinh"}
+      conduct_rating:       {type: String, desc: "Xếp loại rèn luyện ('Tốt', 'Khá', 'Đạt')"}
+      academic_rating:      {type: String, desc: "Xếp loại học tập ('Tốt', 'Khá', 'Đạt')"}
+      homeroom_feedback:    {type: String, untrusted_text: true, desc: "Nhận xét tổng hợp của GVCN"}
+
+  hierarchy_rollup:
+    context: school
+    summary: "Aggregates with sums and counts for weighted rollups."
+    clickhouse_view: "ai_mcp.v_hierarchy_rollup"
+    domains: ["__any__"]
+    term_scoped: true
+    description: "Bảng tổng hợp phân cấp đa trường & đa năm học (gồm cả lớp Hành chính + Moving), lưu sẵn Tử số (sum_*) & Mẫu số (cnt_*) để Roll-up & Drill-down cực nhanh (<50ms)."
+    columns:
+      school_year_id:       {type: UInt32,  desc: "Mã năm học (2025: 2024-2025, 2026: 2025-2026)"}
+      school_year_label:    {type: String,  desc: "Nhãn năm học ('2024-2025', '2025-2026')"}
+      school_id:            {type: UInt32,  desc: "Mã cơ sở trường"}
+      school_name:          {type: String,  desc: "Tên cơ sở trường"}
+      term_id:              {type: UInt8,   desc: "Học kỳ (1 hoặc 2)"}
+      edu_level_code:       {type: String,  desc: "Bậc đào tạo ('MN', 'TH', 'THCS', 'THPT', 'DH', 'SDH')"}
+      grade_level_num:      {type: Int16,   desc: "Khối/năm chuẩn hóa số nguyên (-2..0 MN, 1..12 K12, 13..18 ĐH)"}
+      grade_label_raw:      {type: String,  desc: "Nhãn khối hiển thị của cơ sở"}
+      program_id:           {type: UInt32,  desc: "Mã hệ đào tạo"}
+      program_name:         {type: String,  desc: "Tên hệ đào tạo"}
+      classroom_id:         {type: UInt32,  desc: "ID lớp"}
+      classroom_name:       {type: String,  desc: "Tên lớp"}
+      is_moving_class:      {type: UInt8,   desc: "1=lớp Moving xuyên khối, 0=lớp hành chính"}
+      subject_id:           {type: UInt32,  desc: "ID môn"}
+      subject_name:         {type: String,  desc: "Tên môn"}
+      is_numeric:           {type: UInt8,   desc: "1=môn điểm số, 0=môn nhận xét"}
+      student_count:        {type: UInt32,  desc: "Sĩ số học sinh"}
+      sum_gk:               {type: Float64, desc: "Tổng tử số điểm GK (dùng sum(sum_gk)/nullIf(sum(cnt_gk),0) khi gộp khối/trường)"}
+      cnt_gk:               {type: UInt32,  desc: "Mẫu số lượng bài GK"}
+      sum_ck:               {type: Float64, desc: "Tổng tử số điểm CK (dùng sum(sum_ck)/nullIf(sum(cnt_ck),0) khi gộp khối/trường)"}
+      cnt_ck:               {type: UInt32,  desc: "Mẫu số lượng bài CK"}
+      avg_ck:               {type: "Nullable(Float32)", desc: "ĐTB cuối kỳ của lớp × môn này"}
+      cnt_ck_ge_8:          {type: UInt32,  desc: "Số HS đạt điểm CK >= 8.0"}
+      cnt_ck_lt_5:          {type: UInt32,  desc: "Số HS điểm CK < 5.0"}
+      cnt_term_ge_8:        {type: UInt32,  desc: "Số HS đạt ĐTB học kỳ (term_avg) >= 8.0"}
+      cnt_term_lt_5:        {type: UInt32,  desc: "Số HS có ĐTB học kỳ (term_avg) < 5.0"}
+      cnt_tier_t:           {type: UInt32,  desc: "Số HS Tiểu học đạt mức T (Hoàn thành tốt)"}
+      cnt_missing_tx:       {type: UInt32,  desc: "Số HS thiếu cột điểm thường xuyên"}
+
+  org_hierarchy:
+    context: school
+    summary: "Organization tree and headcount."
+    clickhouse_view: "ai_mcp.v_org_hierarchy"
+    domains: ["__any__"]
+    term_scoped: false
+    description: "Cây tổ chức phân cấp liên cấp động (Trường/Cơ sở -> Bậc học MN/TH/THCS/THPT/DH -> Hệ/Khoa -> Khối/Năm grade_level_num -> Lớp/Lớp tín chỉ) kèm đường dẫn org_lineage_path và sĩ số active_student_count."
+    columns:
+      school_year_id:       {type: UInt32, desc: "Mã năm học (2025, 2026)"}
+      school_year_label:    {type: String, desc: "Nhãn năm học"}
+      school_id:            {type: UInt32, desc: "Mã trường/cơ sở thành viên"}
+      school_name:          {type: String, desc: "Tên trường/cơ sở thành viên"}
+      edu_level_code:       {type: String, desc: "Bậc đào tạo ('MN', 'TH', 'THCS', 'THPT', 'DH' cho Đại học/Sinh viên)"}
+      program_id:           {type: UInt32, desc: "Mã hệ đào tạo hoặc Khoa/Ngành"}
+      program_name:         {type: String, desc: "Tên hệ đào tạo hoặc Khoa/Ngành"}
+      grade_level_num:      {type: Int16,  desc: "Khối/Năm chuẩn hóa số nguyên (-2..0: MN, 1..12: K-12, 13..18: Năm 1..6 Đại học)"}
+      grade_label_raw:      {type: String, desc: "Nhãn khối/năm gốc theo từng trường ('Khối 5', 'Grade 5', 'K10', 'Năm 2 (K17)')"}
+      classroom_id:         {type: UInt32, desc: "ID lớp hành chính / lớp niên chế"}
+      classroom_code:       {type: String, desc: "Mã lớp nội bộ"}
+      classroom_name:       {type: String, desc: "Tên lớp hiển thị"}
+      org_lineage_path:     {type: String, desc: "Đường dẫn đầy đủ trên cây tổ chức (Trường > Bậc > Hệ/Khoa > Khối/Năm > Lớp)"}
+      active_student_count: {type: UInt32, desc: "Số học sinh / sinh viên đang theo học tại lớp"}

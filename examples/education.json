@@ -1,0 +1,12 @@
+{
+  "version": 1, "tenant_id": "education-b", "issuer": "school-backend", "audience":"assistant-core",
+  "keys":{"sample":"public.pem"}, "source":"sqlite",
+  "resources": {
+    "students": {
+      "table":"scores", "grain":"Một học sinh trong một môn", "label":"Số học sinh",
+      "unit":"học sinh", "dimensions":{"class_id":"string"}, "dimension_labels":{"class_id":"Lớp"},
+      "columns":["class_id","student_id"], "value":"student_id", "metric":"count_distinct",
+      "keywords":["số học sinh","học sinh","sĩ số"]
+    }
+  }
+}
