@@ -128,6 +128,37 @@ Cột `term_avg` có kiểu `Nullable(Float32)` và chứa điểm trung bình m
 - **Hàm SQL:** chỉ nhận hàm có trong [sql_functions.py](../backend/mcp_middleware/sql_functions.py). Cần hàm mới thì thêm vào danh sách đó.
 - **Đối chiếu số:** các con số trong câu trả lời được so với kết quả đã tra. Có số lạ thì AI phải sửa một lần, vẫn chưa khớp thì câu trả lời kèm lưu ý. Bước này không biết AI có hiểu đúng câu hỏi hay không. Xem [verify.py](../backend/chat_host/verify.py).
 
+### Công thức dùng chung
+
+Mỗi chỉ số có một công thức duy nhất trong mục `business_definitions` của [semantic_registry.yaml](../backend/mcp_middleware/semantic_registry.yaml). AI chỉ viết `quy_uoc('hoc_sinh_yeu_nguy_co')` trong SQL, máy chủ thay bằng công thức thật. Muốn đổi ngưỡng thì sửa đúng một chỗ đó.
+
+Dòng có `provisional: true` là ngưỡng tạm, nhà trường chưa chốt. Chốt xong thì xóa dòng này, giao diện sẽ thôi ghi "ngưỡng tạm". Chuyên cần và học phí nằm trong `unavailable_measures` vì nguồn chưa có dữ liệu, AI phải nói là chưa có chứ không ước lượng.
+
+### Hỏi lại, nguồn số liệu và báo sai
+
+- **Hỏi lại:** câu hỏi có nhiều cách hiểu cho ra số khác nhau thì AI hỏi lại kèm 2 đến 4 nút chọn. Không hỏi hai lượt liền. Thiếu học kỳ thì dùng kỳ mặc định và nói rõ.
+- **Nguồn số liệu:** dòng dưới câu trả lời do máy chủ đọc từ đúng các dòng mà truy vấn đã dùng, AI không viết dòng này. Mỗi truy vấn vì thế tốn thêm một lượt đếm cho mỗi bảng. Xem [source_note.py](../backend/mcp_middleware/source_note.py).
+- **Báo sai:** người dùng bấm **Báo sai** trong vòng 2 giờ. Hiệu trưởng hoặc giám đốc mở tab **Câu báo sai**, nhập đáp án đúng rồi đưa vào bộ kiểm tra. Câu bị báo nằm trong `data/feedback.sqlite`, không lên Git. Bản demo cho tự chọn vai trò, nên quyền duyệt này chưa phải đăng nhập thật.
+
+### Bộ câu hỏi kiểm tra
+
+Các câu hỏi nằm trong [cases.yaml](../backend/evaluation/cases.yaml). Đáp án được tính lại từ bảng gốc ở mỗi lần chạy, nên đổi dữ liệu không phải sửa đáp án. Chạy lại sau mỗi lần đổi view, mô tả hoặc mô hình.
+
+Thử các câu SQL đáp án, không gọi AI:
+
+```powershell
+python -X utf8 -m backend.evaluation --check
+```
+
+Hỏi thật khi cổng 8000 đang chạy. Lệnh này gọi AI ít nhất 67 lượt và có tính phí:
+
+```powershell
+$env:EVAL_API_KEY = 'khóa của bạn'
+python -X utf8 -m backend.evaluation --reports
+```
+
+Thêm `--provider` và `--model` để so sánh mô hình. `--reports` gộp cả các câu báo sai đã duyệt.
+
 ### Tên học sinh khi gửi cho AI
 
 Trong khung chat, tên trong cột `student_name` được thay bằng mã `TEN1`, `TEN2` trước khi gửi cho AI, rồi đổi lại khi hiển thị. Mã giữ nguyên trong cả cuộc trò chuyện. Xem [privacy.py](../backend/chat_host/privacy.py).

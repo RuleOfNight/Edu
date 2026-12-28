@@ -8,6 +8,7 @@ from time import perf_counter
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
+from backend.feedback import remember
 from backend import live_schema
 from backend.chat_host import application
 from backend.config import DEFAULT_LLM_MODEL
@@ -125,6 +126,7 @@ async def dispatch_chat(request, req, school_chat, emit=None):
                        llm_model=result.get('llm_model', req.llm_model), answer=answer, tables=tables,
                        primary_table=tables[0] if tables else None, result_ids=result.get('result_ids', []),
                        tools_used=result.get('tools_used', []), sources=result.get('sources', []),
+                       choices=result.get('choices', []), source_line=result.get('source_line'),
                        usage=result['usage'], total_duration_ms=round((perf_counter() - start) * 1000, 2))
         if connection:
             payload['schema_id'] = req.schema_id
@@ -134,6 +136,9 @@ async def dispatch_chat(request, req, school_chat, emit=None):
             raise ValueError
     except Exception:
         raise HTTPException(502, _ERROR) from None
+    # Only school answers can be reported. Other sources have no one here to review them.
+    if connection is None:
+        payload['answer_id'] = remember(persona.username, req.message.strip(), result)
     if emit:
         await emit('thinking_done', {'total_ms': payload['total_duration_ms'],
                                      'failed': bool(payload['usage'].get('finish_failed'))})

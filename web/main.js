@@ -471,6 +471,7 @@
     });
     documents.show(target === "documents" && !$("split-workspace").hidden);
     if (target === "database" && !currentDbTable) loadDbTier(currentDbTier);
+    if (target === "reviews") feedback.load();
   }
   liveTabs.forEach((button) => button.addEventListener("click", () => selectLiveTab(button.dataset.tab)));
 
@@ -545,6 +546,7 @@
 
   function renderPersonaBanner() {
     if (!bootstrapData) return;
+    if ($("tab-reviews").classList.contains("active")) feedback.load();
     const p = bootstrapData.personas.find((x) => x.username === currentPersona) || bootstrapData.personas[0];
     if (!p) return;
     $("persona-dot").style.background = p.badge_color || "#2563eb";
@@ -915,6 +917,7 @@
         </div>
         <div class="msg-answer"></div>
         <div class="msg-table-slot"></div>
+        <div class="msg-extra"></div>
         <div class="msg-sources"></div>
         <div class="msg-meta" style="display:none;"></div>
       </div>`;
@@ -1179,6 +1182,7 @@
               streamedAnswer = streamedAnswer.split("\n\n").filter(part => part !== citation).join("\n\n");
             }
             answerEl.innerHTML = formatSimpleMarkdown(streamedAnswer);
+            feedback.show(asstRow, evData);
             // Local tables arrive before the answer. Keep their scope and drop only a repeated note.
             if (local && streamedAnswer) {
               tableSlot.querySelectorAll(".inline-table-title > span").forEach(title => {
@@ -1236,6 +1240,15 @@
       }
     }
   }
+
+  const feedback = window.createFeedback({
+    $, toast: showToast, getPersona: () => currentPersona,
+    send(text) {
+      if (activeStream) return;
+      $("chat-input").value = text;
+      submitQuestion();
+    },
+  });
 
   function submitQuestion() {
     if (activeStream || schema?.issue) return;

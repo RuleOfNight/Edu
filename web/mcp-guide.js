@@ -67,19 +67,9 @@ function loadMcpExample(name, args) {
   document.querySelector('.tool-runner').scrollIntoView({block:'start'});
 }
 function renderBusinessGuide(biz, esc) {
-  const descriptions = {
-    distinct_students:'Đếm mỗi mã học sinh một lần dù xuất hiện ở nhiều môn.',
-    hoc_sinh_yeu_nguy_co:'Điểm cuối kỳ hoặc trung bình kỳ dưới 5 ở môn chấm điểm, hoặc mức C hay mã CD.',
-    hoc_sinh_gioi_cao:'Điểm trung bình kỳ hoặc cuối kỳ từ 8 trở lên ở môn chấm điểm, hoặc mức T.',
-    tut_diem_manh:'Có đủ hai điểm và cuối kỳ thấp hơn giữa kỳ từ 1,5 điểm. Ví dụ từ 8 xuống 6,5.',
-    tien_bo_ro_ret:'Có đủ hai điểm và cuối kỳ cao hơn giữa kỳ từ 1,5 điểm. Ví dụ từ 6 lên 7,5.',
-    thieu_diem_tx:'Số điểm thường xuyên đã nhập thấp hơn số điểm bắt buộc.',
-    lop_yeu_nhat_xep_hang:'Chia tổng điểm cuối kỳ cho số điểm đã ghi nhận, làm tròn hai chữ số và xem thêm tỷ lệ dưới 5.',
-    trung_nhan_xet:'Có ít nhất 5 nhận xét cuối kỳ và số lần lặp sau lần đầu chiếm trên 60% tổng số nhận xét.'
-  };
   const grid = document.getElementById('biz-defs-grid');
   grid.innerHTML = Object.entries(biz).map(([name, rule]) => `<article class="biz-card">
-    <h4>${esc(rule.label)}</h4><p>${esc(descriptions[name] || name)}</p>
+    <h4>${esc(rule.label)}</h4><p>${esc(rule.formula)}${rule.provisional ? " <b>Ngưỡng tạm, chờ nhà trường chốt.</b>" : ""}</p>
     <details><summary>Xem công thức và bảng áp dụng</summary><code>${esc(name)}</code>
     <p>${esc(rule.tables.join(', '))}</p><pre class="mini-output">${esc(rule.sql_rule)}</pre></details>
     <button type="button" class="btn btn-sm" data-rule="${esc(name)}">Nạp ví dụ tra quy ước</button></article>`).join('');

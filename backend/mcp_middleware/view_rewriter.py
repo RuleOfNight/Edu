@@ -39,6 +39,7 @@ class RewriteResult:
     acl_filtered_predicates: list[str] = field(default_factory=list)
     rewrite_entries: list[dict[str, Any]] = field(default_factory=list)
     join_probes: list[str] = field(default_factory=list)
+    source_probes: list[tuple[str, str]] = field(default_factory=list)
     duration_ms: float = 0.0
 
     @property
@@ -401,6 +402,7 @@ def intersect_and_rewrite_ast(
         })
 
     from .join_checks import join_checks
+    from .source_note import source_probes
     compiled_sql_clickhouse = ch_ast.sql(dialect="clickhouse", pretty=True)
     duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -422,6 +424,7 @@ def intersect_and_rewrite_ast(
         unauthorized_classes_requested=unauthorized_requested,
         acl_filtered_predicates=acl_filtered_predicates,
         rewrite_entries=rewrite_entries,
-        join_probes=list(join_checks(ch_ast)), 
+        join_probes=list(join_checks(ch_ast)),
+        source_probes=source_probes(ch_ast),
         duration_ms=duration_ms,
     )

@@ -20,6 +20,27 @@ FINISH = {
 }
 
 
+ASKING_FINISH = dict(FINISH, inputSchema=dict(FINISH['inputSchema'], properties=dict(
+    FINISH['inputSchema']['properties'],
+    choices={
+        'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 4,
+        'description': 'Only when answer is a question back to the user. Each item is one complete question the user could send as is.',
+    })))
+ASKING = (
+    'If the request has readings that give different figures and neither the conversation nor the scope settles it, '
+    'do not guess. When two or three readings fit in one short answer, give them all with their names. Otherwise '
+    'finish with one short question in answer, tables [] and 2 to 4 choices. '
+    'A missing term or year is not a reason to ask: use the default and name it in the answer.'
+)
+ASKED = 'You asked back in the previous turn. Do not ask again: take the most likely reading and name it in the answer.'
+
+
+def _good_choices(choices, ids, review):
+    return (isinstance(choices, list) and 2 <= len(choices) <= 4 and ids == [] and review is not None and review.may_ask
+            and all(isinstance(c, str) and 0 < len(c.strip()) <= 200 for c in choices)
+            and len({c.strip().lower() for c in choices}) == len(choices))
+
+
 def finish_turn(calls, steps, usage, *, last=False, truncated=False):
     """Return None for more tools, a final tuple on success, or False for one forced repair."""
     finals = [args for name, args in calls if name == 'finish']
@@ -31,15 +52,16 @@ def finish_turn(calls, steps, usage, *, last=False, truncated=False):
             body = json.loads(body)
         except ValueError:
             body = None
-    if isinstance(body, dict) and set(body) == {'answer', 'tables'} and not truncated:
-        answer, ids = body['answer'], body['tables']
+    if isinstance(body, dict) and set(body) - {'choices'} == {'answer', 'tables'} and not truncated:
+        answer, ids, choices = body['answer'], body['tables'], body.get('choices') or []
+        review = REVIEW.get()
         if (isinstance(answer, str) and answer.strip() and not re.search(r'(?m)^ *\|? *:?-{2,}:? *\|', answer)
                 and isinstance(ids, list) and len(ids) <= len(steps)
                 and all(type(i) is int and 1 <= i <= len(steps) and displayable(steps[i-1]) for i in ids)
-                and len(set(ids)) == len(ids)):
+                and len(set(ids)) == len(ids) and (not choices or _good_choices(choices, ids, review))):
             answer = answer.strip()
-            review = REVIEW.get()
-            fault = review.check(answer) if review else None
+            choices = [c.strip() for c in choices]
+            fault = review.check('\n'.join([answer, *choices])) if review else None
             if fault and not usage.get('finish_retry'):
                 review.fault, review.draft = fault, answer
                 usage['finish_retry'] = True
@@ -48,6 +70,8 @@ def finish_turn(calls, steps, usage, *, last=False, truncated=False):
                 usage['unchecked_figure'] = True
                 answer += WARNING
             usage['result_ids'] = ids
+            if choices:
+                usage['choices'] = choices
             return answer, steps, usage
     if usage.get('finish_retry'):
         usage['finish_failed'] = True
@@ -66,7 +90,7 @@ def final_spec(tools, steps):
     spec = tool.get('function', tool)
     assert spec['name'] == 'finish'
     ids = [i for i, step in enumerate(steps, 1) if displayable(step)]
-    description = f"{FINISH['description']} Valid result_id values: {ids}. Use each at most once. No Markdown grids."
+    description = f"{spec['description']} Valid result_id values: {ids}. Use each at most once. No Markdown grids."
     review = REVIEW.get()
     if review:
         description += review.note()

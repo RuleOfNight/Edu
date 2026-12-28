@@ -100,7 +100,7 @@ def _columns(source, ctes):
     return {p.alias_or_name.lower() for p in query.expressions}
 
 
-def _visible(select):
+def visible_ctes(select):
     """CTEs that can be read from here, in order."""
     found, node = [], select
     while node is not None:
@@ -133,6 +133,18 @@ def _owner(column, sources, ctes):
     return hits[0]
 
 
+def use_real_columns(query, select, keys):
+    """WHERE may use an output name. A probe has no such output, so put the expression back."""
+    outputs = {p.alias.lower(): p.this for p in select.expressions
+               if isinstance(p, exp.Alias) and not p.find(exp.AggFunc, exp.Window)}
+    for key in keys:
+        clause = query.args.get(key)
+        for column in list(clause.find_all(exp.Column)) if clause else []:
+            meaning = outputs.get(column.name.lower())
+            if not column.table and meaning is not None and column != meaning:
+                column.replace(exp.paren(meaning.copy()))
+
+
 def _probe(select, alias, by_group):
     """A query with a row when one row of this source appears twice after the join."""
     query = exp.Select(expressions=[exp.alias_(exp.Literal.number(1), 'hit')])
@@ -146,9 +158,6 @@ def _probe(select, alias, by_group):
     number = exp.Window(this=exp.RowNumber(), over='OVER')
     numbered = exp.select(exp.Star(), exp.alias_(number, ROW)).from_(inner)
     source.replace(exp.Subquery(this=numbered, alias=exp.TableAlias(this=exp.to_identifier(alias))))
-    # WHERE may use an output name. The probe has no such output, so put the expression back.
-    outputs = {p.alias.lower(): p.this for p in select.expressions
-               if isinstance(p, exp.Alias) and not p.find(exp.AggFunc, exp.Window)}
     # A row may appear once in each group: a student in each of eight subjects.
     row = exp.column(ROW, table=alias)
     group = select.args.get('group')
@@ -157,12 +166,7 @@ def _probe(select, alias, by_group):
         if isinstance(key, exp.Literal) and key.is_int:
             keys[i] = select.expressions[int(key.this) - 1].unalias().copy()
     query.set('group', exp.Group(expressions=[row, *keys]))
-    for key in ('where', 'prewhere', 'group'):
-        clause = query.args.get(key)
-        for column in list(clause.find_all(exp.Column)) if clause else []:
-            meaning = outputs.get(column.name.lower())
-            if not column.table and meaning is not None and column != meaning:
-                column.replace(exp.paren(meaning.copy()))
+    use_real_columns(query, select, ('where', 'prewhere', 'group'))
     # An outer join leaves the number empty where nothing matched.
     query.set('having', exp.Having(this=exp.and_(
         exp.GT(this=exp.Count(this=exp.Star()), expression=exp.Literal.number(1)),
@@ -185,7 +189,7 @@ def join_checks(ast):
                 continue
             if sources is None:
                 sources = sources_of(select)
-                visible = _visible(select)
+                visible = visible_ctes(select)
                 ctes = {c.alias.lower(): c.this for c in visible}
             used = {_owner(c, sources, ctes) for c in _amounts(node)}
             # Without a value of its own (COUNT, countIf) the rows are counted: some source

@@ -124,3 +124,29 @@ class Chat(TestCase):
         self.assertIn('9,7 không có trong số liệu', sent[-1])
         result, *_ = self.ask([query, wrong, wrong], 'Ai thấp nhất?', session='s2')
         self.assertEqual(result['answer'], f'{AN} được 9,7 điểm.' + WARNING)
+
+    def test_asking_back(self):
+        question = 'Bạn muốn xem điểm cuối kỳ hay trung bình môn?'
+        choices = ['Điểm cuối kỳ của TEN1?', 'Trung bình môn của TEN1?']
+        query = ('query_data', {'sql': 'SELECT student_name, ck FROM subject_scores'})
+        ask = ('finish', {'answer': question, 'tables': [], 'choices': choices})
+        result, sent, _, _ = self.ask([query, ask], 'Em nào điểm kém?')
+        self.assertEqual((result['answer'], result['choices']),
+                         (question, [c.replace('TEN1', AN) for c in choices]))
+        self.assertIsNone(result['source_line'])
+        self.assertIn('"choices"', sent[0])
+        # The user answered. A second question back is refused, and the model must give a result.
+        result, sent, _, _ = self.ask([query, ask, ('finish', {'answer': 'TEN1 được 4,5 điểm.', 'tables': []})],
+                                      result['choices'][0])
+        self.assertEqual((result['answer'], result['choices']), (f'{AN} được 4,5 điểm.', []))
+        self.assertNotIn('"minItems": 2', sent[0])
+        self.assertIn('Trung bình môn của TEN1?', sent[0])
+        self.assertEqual(result['earlier_questions'], ['Em nào điểm kém?'])
+
+    def test_choices_must_be_usable(self):
+        done = ('finish', {'answer': 'Chưa rõ câu hỏi.', 'tables': []})
+        for i, choices in enumerate([['Một'], ['Một', 'một '], ['Một', ''], ['Một', 2], 'Một']):
+            with self.subTest(choices):
+                bad = ('finish', {'answer': 'Ý nào?', 'tables': [], 'choices': choices})
+                result, *_ = self.ask([bad, done], 'Sao?', session=f'x{i}')
+                self.assertEqual(result['answer'], 'Chưa rõ câu hỏi.')

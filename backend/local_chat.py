@@ -10,6 +10,7 @@ from backend.chat_host.knowledge import CHANGED, bind_documents, evidence
 from backend.chat_host.llm_agent import call_mcp_over_http
 from backend.chat_host.packet_store import packet_store
 from backend.chat_host.report_tables import displayable
+from backend.chat_host.source_line import source_line
 from backend.config import mint_app_jwt
 from backend.mcp_middleware.discovery import fold
 from backend.mcp_middleware.schema_session import SchemaSession
@@ -155,4 +156,4 @@ async def local_reply(request, req, persona, connection, reader):
     return dict(answer='\n\n'.join(dict.fromkeys(answers)), tables=tables, trace_id=trace_id,
                 usage=dict(llm_calls=0, model_calls=0, prompt_tokens=0, completion_tokens=0,
                            total_tokens=0, cached_tokens=0, cache_write_tokens=0, cost_vnd=0),
-                llm_provider='MCP', llm_model='Cục bộ', **evidence(steps))
+                llm_provider='MCP', llm_model='Cục bộ', source_line=source_line(steps), **evidence(steps))
