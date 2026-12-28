@@ -2,67 +2,108 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Chat MCP · Dữ liệu và tài liệu</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>LMS AI · Hỏi dữ liệu học vụ</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%230d9488'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Ctext x='18' y='22' text-anchor='middle' fill='white' font-family='Arial' font-weight='800' font-size='11'%3EMCP%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261228fb" />
-  <link rel="stylesheet" href="/static/live-schema.css?v=20261228fb" />
+  <link rel="stylesheet" href="/static/fonts.css?v=20261228ui" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261228ui" />
+  <link rel="stylesheet" href="/static/live-schema.css?v=20261228ui" />
+  <link rel="stylesheet" href="/static/chat.css?v=20261228ui" />
+  <link rel="stylesheet" href="/static/theme.css?v=20261228ui" />
+  <link rel="stylesheet" href="/static/scene.css?v=20261228ui" />
+  <link rel="stylesheet" href="/static/shell.css?v=20261228ui" />
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-icon" aria-hidden="true">MCP</div>
-      <div>
-        <h1>Chat MCP</h1>
-        <p id="engine-status-text" role="status">Đang kết nối ClickHouse và MCP…</p>
-      </div>
+<body class="cinema withRail" data-theme="light" data-scene="day">
+  <!-- Icons from Lucide, ISC License. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-square-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+    <symbol id="i-panel-left-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-bug" viewBox="0 0 24 24"><path d="M12 20v-9"/><path d="M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z"/><path d="M14.12 3.88 16 2"/><path d="M21 21a4 4 0 0 0-3.81-4"/><path d="M21 5a4 4 0 0 1-3.55 3.97"/><path d="M22 13h-4"/><path d="M3 21a4 4 0 0 1 3.81-4"/><path d="M3 5a4 4 0 0 0 3.55 3.97"/><path d="M6 13H2"/><path d="m8 2 1.88 1.88"/><path d="M9 7.13V6a3 3 0 1 1 6 0v1.13"/></symbol>
+    <symbol id="i-message-square-text" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/></symbol>
+    <symbol id="i-table-properties" viewBox="0 0 24 24"><path d="M15 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M21 9H3"/><path d="M21 15H3"/></symbol>
+    <symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></symbol>
+    <symbol id="i-message-square-plus" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+    <symbol id="i-book-open-text" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M16 12h2"/><path d="M16 8h2"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/><path d="M6 12h2"/><path d="M6 8h2"/></symbol>
+    <symbol id="i-table-2" viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-ban" viewBox="0 0 24 24"><path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/></symbol>
+    <symbol id="i-text-search" viewBox="0 0 24 24"><path d="M21 5H3"/><path d="M10 12H3"/><path d="M10 19H3"/><circle cx="17" cy="15" r="3"/><path d="m21 19-1.9-1.9"/></symbol>
+    <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-pen-line" viewBox="0 0 24 24"><path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></symbol>
+  </svg>
+  <div id="backdrop"></div>
+
+  <!-- ==================== SIDEBAR ==================== -->
+  <div class="railShade" id="rail-shade"></div>
+  <div class="chatRail" id="rail" role="navigation" aria-label="Lịch sử trò chuyện" tabindex="-1">
+    <div class="railHead">
+      <span class="wordmark">LMS AI</span>
+      <button type="button" id="rail-close" aria-label="Thu gọn thanh bên" title="Thu gọn thanh bên"><svg class="icon" aria-hidden="true"><use href="#i-panel-left-close"/></svg></button>
     </div>
-    <nav class="workspace-nav" aria-label="Khu vực làm việc">
-      <a href="#chat" data-workspace="chat" aria-current="page">Chat</a>
-      <a href="#schema" data-workspace="schema">Schema</a>
-      <a href="#mo-phong" data-workspace="simulation">Mô phỏng</a>
-    </nav>
-    <form class="apikey-bar" id="apikey-form" autocomplete="off">
-      <div class="apikey-field-group">
-        <select id="api-base-url" class="ctrl-select" aria-label="Nhà cung cấp API" title="Chọn nhà cung cấp và máy chủ">
-          <option value="https://api.kingofapi.store/v1" data-provider="kingofapi" data-default-model="gpt-6-luna">KingOfAPI VN · api.kingofapi.store/v1</option>
-          <option value="https://kingofapi.store/v1" data-provider="kingofapi" data-default-model="gpt-6-luna">KingOfAPI Global · kingofapi.store/v1</option>
-          <option value="https://api.anthropic.com" data-provider="anthropic" data-default-model="claude-haiku-4-5-20251001">Anthropic · api.anthropic.com</option>
-          <option value="https://api.kingofapi.store" data-provider="anthropic" data-default-model="claude-haiku-5-5">KingOfAPI VN · Anthropic Native</option>
-        </select>
-        <select id="api-model-input" class="ctrl-select model-input" aria-label="Chọn model" title="Chọn model">
-          <option value="gpt-6-luna" selected>gpt-6-luna</option>
-          <option value="claude-haiku-5-5">claude-haiku-5-5</option>
-          <option value="claude-haiku-4-5-20251001">claude-haiku-4-5-20251001</option>
-          <option value="claude-sonnet-4-5-20250929">claude-sonnet-4-5-20250929</option>
-          <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
-          <option value="claude-3-5-haiku-20241022">claude-3-5-haiku-20241022</option>
-          <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
-          <option value="gpt-4o-mini">gpt-4o-mini</option>
-          <option value="gpt-4o">gpt-4o</option>
-        </select>
-
-        <div class="key-input-wrap">
-          <input
-            type="password"
-            id="api-key-input"
-            class="ctrl-input key-input"
-            placeholder="API key (tùy chọn)" aria-label="API key"
-            autocomplete="new-password"
-            spellcheck="false"
-          />
-          <button type="button" class="icon-btn" id="btn-toggle-key" title="Hiện hoặc ẩn khóa đang nhập" aria-label="Hiện khóa đang nhập" aria-pressed="false">👁</button>
-        </div>
-
-        <button type="submit" class="btn btn-primary" id="btn-apply-key">Dùng khóa</button>
-        <button type="button" class="btn btn-ghost" id="btn-clear-key" hidden title="Xóa API Key khỏi RAM phiên này">Xóa khóa</button>
+    <button type="button" class="createThread" id="btn-new-session"><svg class="icon" aria-hidden="true"><use href="#i-square-pen"/></svg>Cuộc trò chuyện mới</button>
+    <div class="main-tabbar">
+      <div class="tab-group" role="group" aria-label="Chat và công cụ">
+        <button type="button" class="tab-btn active" data-tab="chat" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-message-square-text"/></svg>Trò chuyện</button>
+        <button type="button" class="tab-btn" data-tab="documents" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-file-text"/></svg>Tài liệu</button>
+        <button type="button" class="tab-btn" data-tab="reviews" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg>Câu báo sai</button>
+        <button type="button" class="tab-btn debugOnly" data-tab="database" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg>Dữ liệu</button>
+        <button type="button" class="tab-btn debugOnly" data-tab="tools" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-wrench"/></svg>Công cụ MCP</button>
       </div>
+      <nav class="workspace-nav debugOnly" aria-label="Khu vực kỹ thuật">
+        <a href="#schema" data-workspace="schema"><svg class="icon" aria-hidden="true"><use href="#i-table-properties"/></svg>Schema</a>
+        <a href="#mo-phong" data-workspace="simulation"><svg class="icon" aria-hidden="true"><use href="#i-workflow"/></svg>Mô phỏng</a>
+      </nav>
+    </div>
+    <div class="threadSearch">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input type="search" id="thread-search" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm cuộc trò chuyện" autocomplete="off" />
+    </div>
+    <div class="threadList" id="thread-list"></div>
+    <div class="railWarning" id="rail-warning" role="status" hidden></div>
+    <div class="scenePicker" data-scene-picker role="group" aria-label="Giao diện"></div>
+    <div class="railFoot">
+      <label class="railProfile" title="Đổi vai trò">
+        <span class="profileAvatar" id="profile-avatar" aria-hidden="true"></span>
+        <span class="profileDetails">
+          <strong id="profile-name">Đang tải…</strong>
+          <span id="profile-role"></span>
+        </span>
+        <svg class="icon" aria-hidden="true"><use href="#i-chevrons-up-down"/></svg>
+        <select id="persona-select" aria-label="Chọn vai trò đăng nhập"></select>
+      </label>
+      <button type="button" class="themeToggle" data-open-settings aria-label="Cài đặt" title="Cài đặt"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+    </div>
+  </div>
 
-      <div class="apikey-status-row">
-        <span class="key-badge idle" id="key-status-badge" role="status">Dùng cục bộ · Không cần khóa</span>
-      </div>
-    </form>
-  </header>
+  <div class="chatPane" id="chat-pane">
+    <header class="cinemaHeader">
+      <button type="button" class="showRail" id="rail-open" aria-label="Mở thanh bên" title="Mở thanh bên"><svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg></button>
+      <div class="wordmark" id="header-wordmark">LMS AI</div>
+      <div class="threadHeading" id="thread-heading"></div>
+      <span class="spacer"></span>
+      <button type="button" class="debugToggle" id="btn-debug" aria-pressed="false" title="Bật để xem nhật ký truy vấn, các bước xử lý và công cụ kỹ thuật"><svg class="icon" aria-hidden="true"><use href="#i-bug"/></svg><span>Debug</span></button>
+      <button type="button" class="newChat" id="btn-new-compact" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới"><svg class="icon" aria-hidden="true"><use href="#i-message-square-plus"/></svg></button>
+    </header>
 
   <section id="live-schema-panel" aria-label="Chọn schema cho MCP" hidden></section>
   <section id="simulation-panel" aria-label="Mô phỏng ngoại tuyến" hidden>
@@ -81,92 +122,34 @@
 
   <main class="split-workspace" id="split-workspace">
 
-    <!-- ==================== LEFT PANE: LIVE STEP-BY-STEP LOGS ==================== -->
-    <aside class="logs-pane" id="logs-pane">
-      <div class="pane-header">
-        <div class="pane-title-wrap">
-          <span class="pane-title">Nhật ký truy vấn</span>
-          <span class="badge badge-blue" id="logs-count-badge">0 bước</span>
-        </div>
-        <div class="pane-actions">
-          <button type="button" class="btn btn-sm" id="btn-toggle-compact-json" title="Bật/tắt rút gọn System Prompt & Tools Schema để nhìn rõ messages & tool_calls">📦 JSON Gọn</button>
-          <button type="button" class="btn btn-sm" id="btn-zoom-logs" title="Phóng to toàn màn hình khung Logs (xem Request & Response song song 2 cột)">⤢ Phóng to</button>
-          <button type="button" class="btn btn-sm" id="btn-expand-logs" title="Mở rộng toàn bộ bước">Mở hết</button>
-          <button type="button" class="btn btn-sm" id="btn-collapse-logs" title="Thu gọn toàn bộ bước">Thu gọn</button>
-          <button type="button" class="btn btn-sm" id="btn-download-logs" disabled title="Tải toàn bộ Wire Trace dạng JSON">⬇ JSON</button>
-          <button type="button" class="btn btn-sm" id="btn-clear-logs" title="Xóa danh sách log hiện tại">🧹 Xóa</button>
-        </div>
-      </div>
-
-      <div class="logs-subbar">
-        <span id="logs-trace-info">Gửi câu hỏi hoặc chạy công cụ MCP để xem từng bước.</span>
-      </div>
-
-      <div class="logs-feed" id="logs-feed">
-        <div class="empty-state">
-          <div class="empty-title">Theo dõi một câu hỏi</div>
-          <ol class="trace-guide">
-            <li><b>Gửi câu hỏi</b><span>Ứng dụng tự chọn tài liệu, dữ liệu hoặc cả hai.</span></li>
-            <li><b>MCP kiểm tra quyền</b><span>Xem công cụ được gọi và tham số gửi tới máy chủ.</span></li>
-            <li><b>Kiểm tra kết quả</b><span>Xem nguồn tài liệu, câu truy vấn và thời gian xử lý.</span></li>
-          </ol>
-        </div>
-      </div>
-    </aside>
-
-    <div class="split-resizer" id="split-resizer" title="Kéo trái/phải để chỉnh độ rộng khung Logs"></div>
-
-    <!-- ==================== CENTER/MAIN PANE: CHAT + TABS ==================== -->
+    <!-- ==================== CHAT + TABS ==================== -->
     <section class="main-pane">
-      <!-- TAB BAR -->
-      <div class="main-tabbar">
-        <div class="tab-group" role="group" aria-label="Chat và công cụ">
-          <button type="button" class="tab-btn active" data-tab="chat" aria-pressed="true">Chat</button>
-          <button type="button" class="tab-btn" data-tab="documents" aria-pressed="false">Tài liệu</button>
-          <button type="button" class="tab-btn" data-tab="database" aria-pressed="false">Dữ liệu</button>
-          <button type="button" class="tab-btn" data-tab="tools" aria-pressed="false">Công cụ MCP</button>
-          <button type="button" class="tab-btn" data-tab="reviews" aria-pressed="false">Câu báo sai</button>
-        </div>
-
-        <div class="persona-compact">
-          <span class="persona-dot" id="persona-dot"></span>
-          <select id="persona-select" class="ctrl-select persona-select" aria-label="Chọn vai trò đăng nhập"></select>
-        </div>
-      </div>
-
-      <!-- ==================== TAB 1: CHAT PANEL ==================== -->
       <div class="tab-content active" id="tab-chat">
-        <div class="persona-banner" id="persona-banner">
-          <div class="persona-banner-text" id="persona-summary">Đang nạp thông tin phân quyền...</div>
-          <button type="button" class="btn btn-sm" id="btn-new-session">Phiên chat mới</button>
-        </div>
-
-        <div class="chat-source-bar" id="chat-source-bar">
-          <span id="chat-source" role="status">Nguồn · Học vụ · ClickHouse</span>
-          <a href="#schema" id="chat-schema-link">Chọn schema</a>
-          <button type="button" class="btn btn-sm" id="chat-disconnect" hidden>Ngắt kết nối</button>
-          <button type="button" class="btn btn-sm" id="chat-school" hidden>Về học vụ</button>
-        </div>
-        <div class="quick-prompts" id="quick-prompts" aria-label="Câu hỏi mẫu"></div>
-
-        <div class="chat-messages" id="chat-messages">
-          <div class="chat-welcome">
-            <div class="welcome-title">Hỏi về tài liệu và dữ liệu học vụ</div>
-            <p>Nhập câu hỏi hoặc chọn một gợi ý rồi bấm <b>Gửi</b>. Chat tự tra tài liệu, truy vấn số liệu hoặc kết hợp cả hai theo quyền của bạn.</p>
-            <p>Bạn có thể tra tài liệu và hỏi số liệu đơn giản ngay. Với câu hỏi phức tạp, <b>Dùng khóa</b> để gửi yêu cầu tới mô hình đã chọn. Nhà cung cấp có thể tính phí.</p>
+        <div class="editor welcome" id="chat-editor">
+          <div class="chatViewport">
+            <div class="conversation" id="chat-messages" role="log" aria-label="Hội thoại với LMS AI"></div>
+            <button type="button" class="toBottom" id="to-bottom" title="Xuống cuối hội thoại" aria-label="Xuống cuối hội thoại" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
           </div>
+          <form class="composerBox" id="chat-form">
+            <div class="chat-source-bar" id="chat-source-bar">
+              <span id="chat-source" role="status">Nguồn · Học vụ · ClickHouse</span>
+              <a href="#schema" id="chat-schema-link">Chọn schema</a>
+              <button type="button" class="btn btn-sm" id="chat-disconnect" hidden>Ngắt kết nối</button>
+              <button type="button" class="btn btn-sm" id="chat-school" hidden>Về học vụ</button>
+            </div>
+            <textarea id="chat-input" class="composer" rows="1" placeholder="Nhập câu hỏi của bạn…" aria-label="Câu hỏi cho AI" autocomplete="off" spellcheck="false"></textarea>
+            <footer>
+              <button type="button" class="allSamples" id="btn-samples" title="Câu hỏi mẫu"><svg class="icon" aria-hidden="true"><use href="#i-book-open-text"/></svg><span>Câu mẫu</span></button>
+              <button type="button" class="allSamples" id="model-pill" data-open-settings title="Đổi nguồn trả lời"><svg class="icon" aria-hidden="true"><use href="#i-cpu"/></svg><span id="model-name">Cục bộ</span></button>
+              <span class="spacer"></span>
+              <button type="button" class="fillHint" id="btn-fill" title="Điền câu gợi ý" aria-label="Điền câu gợi ý" hidden>Tab</button>
+              <button type="submit" class="primary" id="btn-send" title="Gửi" aria-label="Gửi" disabled><svg class="icon" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+              <button type="button" class="primary" id="btn-stop" title="Dừng" aria-label="Dừng" hidden><svg class="icon" aria-hidden="true"><use href="#i-square"/></svg></button>
+            </footer>
+          </form>
+          <div class="suggestions" id="quick-prompts" aria-label="Câu hỏi gợi ý"></div>
+          <small class="disclaimer">AI có thể nhầm, bạn nhớ đối chiếu số liệu.</small>
         </div>
-
-        <form class="chat-composer" id="chat-form">
-          <input
-            type="text"
-            id="chat-input"
-            class="chat-input"
-            placeholder="Nhập câu hỏi của bạn…" aria-label="Câu hỏi cho AI"
-            autocomplete="off"
-          />
-          <button type="submit" class="btn btn-primary btn-send" id="btn-send" disabled>Gửi</button>
-        </form>
       </div>
 
       <section class="tab-content" id="tab-reviews" aria-label="Câu trả lời bị báo sai">
@@ -295,14 +278,100 @@
       </div>
 
     </section>
+
+    <div class="split-resizer debugOnly" id="split-resizer" title="Kéo trái/phải để chỉnh độ rộng nhật ký"></div>
+
+    <!-- ==================== DEBUG: LIVE STEP-BY-STEP LOGS ==================== -->
+    <aside class="logs-pane debugOnly" id="logs-pane">
+      <div class="pane-header">
+        <div class="pane-title-wrap">
+          <span class="pane-title">Nhật ký truy vấn</span>
+          <span class="badge badge-blue" id="logs-count-badge">0 bước</span>
+        </div>
+        <div class="pane-actions">
+          <button type="button" class="btn btn-sm" id="btn-toggle-compact-json" title="Bật/tắt rút gọn System Prompt & Tools Schema để nhìn rõ messages & tool_calls">JSON Gọn</button>
+          <button type="button" class="btn btn-sm" id="btn-zoom-logs" title="Phóng to toàn màn hình khung Logs (xem Request & Response song song 2 cột)">Phóng to</button>
+          <button type="button" class="btn btn-sm" id="btn-expand-logs" title="Mở rộng toàn bộ bước">Mở hết</button>
+          <button type="button" class="btn btn-sm" id="btn-collapse-logs" title="Thu gọn toàn bộ bước">Thu gọn</button>
+          <button type="button" class="btn btn-sm" id="btn-download-logs" disabled title="Tải toàn bộ Wire Trace dạng JSON">Tải JSON</button>
+          <button type="button" class="btn btn-sm" id="btn-clear-logs" title="Xóa danh sách log hiện tại">Xóa</button>
+        </div>
+      </div>
+
+      <div class="logs-subbar">
+        <div id="engine-status-text" role="status">Đang kết nối ClickHouse và MCP…</div>
+        <div id="persona-summary"></div>
+        <span id="logs-trace-info">Gửi câu hỏi hoặc chạy công cụ MCP để xem từng bước.</span>
+      </div>
+
+      <div class="logs-feed" id="logs-feed">
+        <div class="empty-state">
+          <div class="empty-title">Theo dõi một câu hỏi</div>
+          <ol class="trace-guide">
+            <li><b>Gửi câu hỏi</b><span>Ứng dụng tự chọn tài liệu, dữ liệu hoặc cả hai.</span></li>
+            <li><b>MCP kiểm tra quyền</b><span>Xem công cụ được gọi và tham số gửi tới máy chủ.</span></li>
+            <li><b>Kiểm tra kết quả</b><span>Xem nguồn tài liệu, câu truy vấn và thời gian xử lý.</span></li>
+          </ol>
+        </div>
+      </div>
+    </aside>
   </main>
+  </div>
+
+  <dialog class="examplesDialog settingsDialog" id="settings-dialog" aria-label="Cài đặt">
+    <h3>Cài đặt<button type="button" data-close-dialog aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></h3>
+    <div>
+      <span class="settingName">Giao diện</span>
+      <div class="scenePicker" data-scene-picker role="group" aria-label="Giao diện"></div>
+      <form id="apikey-form" autocomplete="off">
+        <div class="settingRow"><span class="settingName">Nguồn trả lời</span><span class="key-badge idle" id="key-status-badge" role="status">Dùng cục bộ · Không cần khóa</span></div>
+        <small>Không có khóa thì máy chủ tự trả lời các câu đơn giản. Có khóa thì câu hỏi và dữ liệu liên quan được gửi tới nhà cung cấp đã chọn, có thể tính phí.</small>
+        <select id="api-base-url" class="ctrl-select" aria-label="Nhà cung cấp API" title="Chọn nhà cung cấp và máy chủ">
+          <option value="https://api.kingofapi.store/v1" data-provider="kingofapi" data-default-model="gpt-6-luna">KingOfAPI VN · api.kingofapi.store/v1</option>
+          <option value="https://kingofapi.store/v1" data-provider="kingofapi" data-default-model="gpt-6-luna">KingOfAPI Global · kingofapi.store/v1</option>
+          <option value="https://api.anthropic.com" data-provider="anthropic" data-default-model="claude-haiku-4-5-20251001">Anthropic · api.anthropic.com</option>
+          <option value="https://api.kingofapi.store" data-provider="anthropic" data-default-model="claude-haiku-5-5">KingOfAPI VN · Anthropic Native</option>
+        </select>
+        <select id="api-model-input" class="ctrl-select model-input" aria-label="Chọn model" title="Chọn model">
+          <option value="gpt-6-luna" selected>gpt-6-luna</option>
+          <option value="claude-haiku-5-5">claude-haiku-5-5</option>
+          <option value="claude-haiku-4-5-20251001">claude-haiku-4-5-20251001</option>
+          <option value="claude-sonnet-4-5-20250929">claude-sonnet-4-5-20250929</option>
+          <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
+          <option value="claude-3-5-haiku-20241022">claude-3-5-haiku-20241022</option>
+          <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
+          <option value="gpt-4o">gpt-4o</option>
+        </select>
+        <div class="key-input-wrap">
+          <input type="password" id="api-key-input" class="ctrl-input key-input" placeholder="API key (tùy chọn)" aria-label="API key" autocomplete="new-password" spellcheck="false" />
+          <button type="button" class="icon-btn" id="btn-toggle-key" title="Hiện hoặc ẩn khóa đang nhập" aria-label="Hiện khóa đang nhập" aria-pressed="false">Hiện</button>
+        </div>
+        <div class="settingRow">
+          <small>Khóa chỉ nằm trong tab này, tải lại trang là mất.</small>
+          <button type="button" class="btn btn-ghost" id="btn-clear-key" hidden>Xóa khóa</button>
+          <button type="submit" class="btn btn-primary" id="btn-apply-key">Dùng khóa</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog class="examplesDialog" id="samples-dialog" aria-label="Câu hỏi mẫu">
+    <h3>Câu hỏi mẫu<button type="button" data-close-dialog aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></h3>
+    <div id="samples-list"></div>
+  </dialog>
+
+  <dialog class="threadDialog" id="thread-dialog" aria-label="Quản lý cuộc trò chuyện"></dialog>
 
   <div class="toast" id="toast" role="status">Đã sao chép!</div>
-  <script src="/static/mcp-guide.js?v=20261228fb"></script>
-  <script src="/static/documents.js?v=20261228fb"></script>
-  <script src="/static/live-database.js?v=20261228fb"></script>
-  <script src="/static/feedback.js?v=20261228fb"></script>
-  <script src="/static/main.js?v=20261228fb"></script>
-  <script src="/static/live-schema.js?v=20261228fb"></script>
+  <script src="/static/mcp-guide.js?v=20261228ui"></script>
+  <script src="/static/documents.js?v=20261228ui"></script>
+  <script src="/static/live-database.js?v=20261228ui"></script>
+  <script src="/static/feedback.js?v=20261228ui"></script>
+  <script src="/static/scene.js?v=20261228ui"></script>
+  <script src="/static/shell.js?v=20261228ui"></script>
+  <script src="/static/chat-table.js?v=20261228ui"></script>
+  <script src="/static/main.js?v=20261228ui"></script>
+  <script src="/static/live-schema.js?v=20261228ui"></script>
 </body>
 </html>

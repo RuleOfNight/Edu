@@ -1,0 +1,1154 @@
+/* Chat, sidebar, steps and tables. */
+.chatViewport {
+  position: relative;
+  min-height: 0;
+}
+.typeCursor {
+  display: inline-block;
+  vertical-align: -2px;
+  background: var(--accent);
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  animation: pulse 0.7s infinite alternate;
+}
+.answerActions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.answerText {
+  white-space: pre-wrap;
+}
+.toBottom {
+  position: absolute;
+  bottom: 6px;
+  left: calc(50% - 17px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  box-shadow: 0 2px 10px #0000001f;
+}
+.exchange + .exchange {
+  margin-top: 28px;
+}
+@keyframes pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+.cinema {
+  --blue: var(--accent);
+  --column: 760px;
+  --gap: 20px;
+  color: var(--ink);
+  background: var(--bg);
+  height: 100dvh;
+  min-height: 340px;
+  overflow: clip;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+}
+.cinemaHeader {
+  height: 64px;
+  flex-shrink: 0;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  padding: 0 clamp(16px, 2vw, 32px);
+  gap: 12px;
+}
+.wordmark {
+  font-family: var(--display);
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: 0;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.threadHeading {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--muted);
+}
+.cinema .railProfile {
+  margin: 0;
+  position: relative;
+  font-weight: 500;
+  cursor: pointer;
+  color: var(--soft);
+}
+.cinema .railProfile svg {
+  width: 14px;
+}
+.cinema .railProfile select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.cinema option {
+  background: var(--surface);
+  color: var(--ink);
+}
+.cinema
+  button:where(
+    .chatRail *,
+    .cinemaHeader *,
+    .composerBox *,
+    .suggestions *,
+    .examplesDialog *,
+    .threadDialog *,
+    .toBottom
+  ):where(:not(.btn, .icon-btn)) {
+  color: var(--soft);
+  font-weight: 500;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.cinema
+  button:hover:enabled:where(
+    .chatRail *,
+    .cinemaHeader *,
+    .composerBox *,
+    .suggestions *,
+    .examplesDialog *,
+    .threadDialog *,
+    .toBottom
+  ):where(:not(.btn, .icon-btn)) {
+  background: var(--raised);
+  color: var(--ink);
+}
+.cinema :is(button, summary, select, a):focus-visible,
+.railProfile:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cinemaHeader button {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.cinemaHeader .newChat {
+  margin: 0;
+}
+.cinemaHeader :is(.newChat, .themeToggle) {
+  padding: 9px;
+}
+.themeToggle {
+  padding: 9px;
+  flex: none;
+}
+.cinema .editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  flex: 1;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0 var(--gap);
+  overflow: hidden;
+}
+.cinema :is(.chatViewport, .composerBox, .suggestions, .disclaimer) {
+  width: min(100%, var(--column));
+}
+.cinema .chatViewport {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* The log spans the stage so its scrollbar sits at the window edge. */
+.cinema .editor:not(.welcome) .chatViewport {
+  align-self: stretch;
+  width: auto;
+  margin: 0 calc(-1 * var(--gap));
+}
+.cinema .conversation {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  /* The right side leaves 10px for the scrollbar, in line with the composer. */
+  padding: 16px max(var(--gap) - 10px, 50% - var(--column) / 2 - 10px) 28px
+    max(var(--gap), 50% - var(--column) / 2);
+  font-size: 16px;
+  line-height: 1.65;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.cinema .conversation > * {
+  max-width: var(--column);
+}
+.cinema .editor.welcome {
+  overflow-y: auto;
+}
+.cinema .welcome .chatViewport {
+  flex: none;
+  margin-top: auto;
+}
+.cinema .welcome .conversation {
+  padding: 12px 0 24px;
+  margin: 0;
+  overflow: visible;
+}
+/* Start screen */
+/* Text sits high in the frame so the schoolyard stays in view below it. */
+:is([data-scene="day"], [data-scene="night"]) .editor.welcome .chatViewport {
+  margin-top: clamp(0px, 5vh, 64px);
+}
+:is([data-scene="night"], [data-scene="aurora"]) .intro :is(p, button) {
+  text-shadow: 0 1px 10px #030711cc;
+}
+.intro h1 {
+  font-family: var(--display);
+  font-size: clamp(48px, 5.2vw, 80px);
+  font-weight: 850;
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+  margin: -0.1em 0 0 -0.03em;
+  color: var(--ink);
+}
+.intro p {
+  display: block;
+  font-size: 16px;
+  font-weight: 500;
+  margin: 10px 0 0;
+  line-height: 1.5;
+  color: var(--soft);
+}
+[data-scene="aurora"] .intro h1 {
+  background: linear-gradient(
+    105deg,
+    #8ff0dd,
+    #f4f6ff 38%,
+    #c7c4ff 66%,
+    #eda6f7
+  );
+  background-clip: text;
+  color: transparent;
+}
+[data-scene="dawn"] .intro h1 {
+  background: linear-gradient(105deg, #1f6f9c, #35318f 48%, #96389f);
+  background-clip: text;
+  color: transparent;
+}
+:is([data-scene="aurora"], [data-scene="dawn"]) .intro :is(h1, p) {
+  text-align: center;
+}
+:is([data-scene="aurora"], [data-scene="dawn"]) .intro h1 {
+  font-size: clamp(46px, 4.6vw, 70px);
+  line-height: 1.24;
+  margin: 0;
+}
+:is([data-scene="aurora"], [data-scene="dawn"]) .intro p {
+  margin-top: 2px;
+}
+/* Composer */
+.fillHint {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.cinema .composerBox {
+  flex: none;
+  position: relative;
+  padding: 14px 14px 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 44px #04101f2b;
+}
+.cinema .composerBox:focus-within {
+  border-color: var(--accent);
+}
+.cinema .composer {
+  background: transparent;
+  border: none;
+  outline: 0;
+  resize: none;
+  display: block;
+  margin: 0 0 6px;
+  min-height: 40px;
+  padding: 2px 4px;
+  font-size: 16px;
+  line-height: 1.55;
+  font-family: inherit;
+  field-sizing: content;
+  max-height: min(22vh, 170px);
+}
+.cinema .composer::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+.cinema .allSamples {
+  padding: 7px 10px;
+  gap: 6px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+}
+.cinema .primary {
+  padding: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 1;
+}
+.cinema .primary:hover:enabled {
+  background: var(--accent-strong);
+  color: var(--on-accent);
+}
+.cinema .primary:disabled {
+  color: var(--muted);
+  background: var(--raised);
+}
+.cinema .primary svg {
+  width: 20px;
+  height: 20px;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 auto;
+  padding-bottom: 20px;
+}
+.cinema .suggestions button {
+  text-align: left;
+  padding: 7px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  border-radius: 8px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+}
+.cinema .suggestions button:hover:enabled {
+  background: var(--surface);
+  color: var(--accent);
+}
+.cinema .disclaimer {
+  font-size: 12px;
+  margin: 10px 0 14px;
+  padding-left: 6px;
+  color: var(--muted);
+}
+/* Dialogs */
+.examplesDialog {
+  width: min(92%, 580px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  padding: 0;
+  box-shadow: 0 12px 40px #00000033;
+}
+.examplesDialog::backdrop {
+  background: var(--shade);
+}
+.examplesDialog h3 {
+  padding: 10px 12px 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.examplesDialog h3 button {
+  margin-left: auto;
+}
+.examplesDialog > div {
+  max-height: 65dvh;
+  overflow: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+#samples-list button {
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.45;
+  padding: 11px 12px;
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+}
+.settingsDialog {
+  width: min(92%, 460px);
+}
+.settingsDialog > div {
+  display: grid;
+  gap: 8px;
+  padding: 18px 20px 20px;
+}
+.settingsDialog small {
+  display: block;
+  line-height: 1.5;
+  color: var(--muted);
+}
+/* Messages */
+.cinema .question {
+  background: var(--tint);
+  color: var(--ink);
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  margin: 0 0 20px auto;
+}
+.cinema .reply {
+  padding: 0;
+  background: none;
+  max-width: 100%;
+  width: 100%;
+}
+.cinema .reply > strong {
+  font-size: 14px;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.cinema .reply.failed {
+  color: var(--low);
+}
+.cinema .answerActions button:where(:not(.btn)) {
+  color: var(--muted);
+  padding: 7px 9px;
+  margin: 0;
+}
+.cinema .answerActions {
+  gap: 4px;
+  margin: 6px 0 0 -8px;
+}
+@media (max-height: 790px) {
+  .cinemaHeader {
+    height: 56px;
+  }
+  .intro h1 {
+    font-size: clamp(46px, 4.6vw, 64px);
+  }
+  .halo {
+    width: 132px;
+    height: 132px;
+    margin: -26px auto -18px;
+  }
+  .cinema .welcome .conversation {
+    padding: 4px 0 18px;
+  }
+}
+@media (max-width: 670px) {
+  .cinemaHeader {
+    height: 56px;
+    gap: 8px;
+    padding: 0 12px;
+  }
+  .cinemaHeader button,
+  .cinemaHeader :is(.newChat, .themeToggle) {
+    padding: 8px;
+  }
+  .wordmark {
+    font-size: 24px;
+  }
+  .cinema {
+    --gap: 16px;
+  }
+  .cinema .conversation {
+    /* Phones draw the scrollbar over the page, so it needs no room. */
+    padding-right: var(--gap);
+    font-size: 15px;
+  }
+  .cinema .composerBox {
+    padding: 12px;
+  }
+  .cinema .disclaimer {
+    padding-left: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinema *,
+  .chatViewport * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Sidebar */
+.chatPane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cinema.withRail {
+  flex-direction: row;
+}
+.chatRail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: clamp(256px, 21vw, 300px);
+  flex: none;
+  padding: 0 14px;
+  background: var(--rail);
+  backdrop-filter: blur(3px);
+  box-shadow: 14px 0 44px #0207102e;
+  color: var(--rail-ink);
+  outline: 0;
+}
+.railHead,
+.railFoot,
+.railProfile,
+.threadSearch,
+.threadRow,
+.dialogButtons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.railHead {
+  min-height: 76px;
+  padding-left: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.railHead button {
+  margin-left: auto;
+}
+.chatRail .wordmark {
+  font-size: 32px;
+  color: var(--rail-ink);
+}
+.cinema .chatRail :is(.railHead, .railFoot) button {
+  color: var(--rail-muted);
+}
+.cinema .chatRail button:hover:enabled {
+  background: var(--rail-hover);
+  color: var(--rail-ink);
+}
+.cinema .chatRail .createThread {
+  background: var(--rail-action);
+  color: var(--rail-on-action);
+  font-weight: 600;
+  font-size: 15px;
+  gap: 10px;
+  padding: 12px 14px;
+  justify-content: flex-start;
+  border-radius: 10px;
+}
+.cinema .chatRail .createThread:hover:enabled {
+  background: var(--rail-action);
+  color: var(--rail-on-action);
+  filter: brightness(1.08);
+}
+.threadSearch {
+  padding: 0 8px;
+  margin: 10px 0 0;
+  color: var(--rail-muted);
+  border-bottom: 1px solid var(--rail-line);
+}
+.threadSearch:focus-within {
+  border-color: var(--rail-ink);
+}
+.threadSearch input,
+.threadDialog input {
+  min-width: 0;
+  width: 100%;
+  outline: none;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 14px;
+  padding: 12px 0;
+}
+.threadSearch input {
+  color: var(--rail-ink);
+}
+.threadSearch input::placeholder {
+  color: var(--rail-muted);
+}
+.threadList {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 0 6px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rail-line) transparent;
+  mask-image: linear-gradient(#000 calc(100% - 22px), transparent);
+}
+.threadGroup {
+  color: var(--rail-muted);
+  font-size: 13px;
+  margin: 20px 0 6px 8px;
+}
+.threadRow {
+  position: relative;
+  border-radius: 8px;
+  gap: 0;
+  transition: background 0.18s;
+}
+.threadRow:hover,
+.threadRow:focus-within {
+  background: var(--rail-hover);
+}
+.threadRow.selected {
+  background: var(--rail-active);
+}
+.cinema .chatRail .threadTitle {
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 8px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--rail-soft);
+  gap: 12px;
+}
+.threadTitle span {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.45;
+}
+.threadTitle time {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--rail-muted);
+}
+.cinema .chatRail .threadRow .threadTitle:hover:enabled,
+.cinema .chatRail .selected .threadTitle {
+  color: var(--rail-ink);
+  background: none;
+}
+.selected .threadTitle span {
+  font-weight: 600;
+}
+/* The menu takes the place of the time while a row is in use. */
+.cinema .chatRail .threadMore {
+  position: absolute;
+  right: 3px;
+  padding: 6px;
+  color: var(--rail-ink);
+  opacity: 0;
+}
+.threadRow:is(:hover, :focus-within) time {
+  visibility: hidden;
+}
+.cinema .chatRail .threadRow:is(:hover, :focus-within) .threadMore {
+  opacity: 1;
+}
+@media (hover: none) {
+  .threadTitle time {
+    visibility: hidden;
+  }
+  .cinema .chatRail .threadMore {
+    opacity: 0.8;
+  }
+}
+.cinema .chatRail .thumb {
+  color: var(--rail-ink);
+}
+.chatRail .scenePicker {
+  padding: 14px 6px 16px;
+}
+.railFoot {
+  padding: 12px 4px max(16px, env(safe-area-inset-bottom)) 8px;
+  gap: 4px;
+  border-top: 1px solid var(--rail-line);
+  flex: none;
+}
+.cinema .railProfile {
+  flex: 1;
+  min-width: 0;
+  border-radius: 8px;
+  color: var(--rail-muted);
+}
+.profileAvatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  background: var(--rail-active);
+  color: var(--rail-ink);
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 50%;
+}
+.profileDetails {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  color: var(--rail-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.profileDetails > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profileDetails strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--rail-ink);
+}
+.railWarning {
+  color: var(--rail-ink);
+  font-size: 13px;
+  padding: 10px;
+}
+.emptyThreads {
+  margin: 20px 8px;
+  color: var(--rail-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.cinema .showRail {
+  border: 0;
+  padding: 8px;
+}
+.threadDialog {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  width: min(380px, 92vw);
+  padding: 0 18px 18px;
+}
+.threadDialog::backdrop {
+  background: var(--shade);
+}
+.threadDialog .railHead {
+  min-height: 58px;
+  padding-left: 4px;
+}
+.threadDialog > button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 12px;
+  font-size: 14px;
+}
+.dialogTitle {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  line-height: 1.6;
+  padding: 0 4px 14px;
+}
+.threadDialog input {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 10px;
+}
+.dialogButtons {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.dialogButtons button {
+  padding: 10px 16px;
+}
+.threadDialog .danger {
+  color: var(--low);
+}
+.threadDialog .dialogButtons .danger {
+  background: var(--raised);
+}
+.threadDialog .confirm {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (max-width: 900px) {
+  .railShade {
+    position: absolute;
+    inset: 0;
+    background: var(--shade);
+    z-index: 3;
+  }
+  .chatRail {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 4;
+    width: min(86%, 318px);
+    box-shadow: 8px 0 30px #0003;
+  }
+}
+@media (max-width: 670px) {
+  .cinema .showRail {
+    padding: 5px;
+  }
+}
+
+/* Steps */
+.thoughts {
+  margin: 4px 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.thoughts > p,
+.thoughts > button,
+.cinema .reply .thoughts > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 0 -10px;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.thoughtsTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thoughts > button > svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.25s;
+}
+.thoughts.open > button > svg {
+  transform: rotate(180deg);
+}
+.stepDrawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s ease;
+}
+.open > .stepDrawer {
+  grid-template-rows: 1fr;
+}
+
+/* Timeline: icon, what was done and what came out of it, time taken. */
+.stepList {
+  list-style: none;
+  overflow: hidden;
+  min-height: 0;
+  max-width: 540px;
+  margin: 0;
+  padding: 0;
+}
+.stepList li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding: 6px 0 10px;
+}
+.stepList li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13.5px;
+  top: 34px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--line);
+}
+.stepIcon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--soft);
+}
+.stepIcon svg {
+  width: 15px;
+  height: 15px;
+}
+.stepText {
+  display: block;
+  padding-top: 3px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.stepList small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.stepTime {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.stepList .stepTime {
+  padding-top: 4px;
+  font-size: 12.5px;
+}
+.stepList .stop .stepIcon {
+  color: var(--low);
+  border-color: currentColor;
+}
+
+/* Live */
+.live li {
+  animation: stepIn 0.28s ease-out;
+}
+.stepList .run .stepIcon {
+  color: var(--accent);
+  border-color: transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    conic-gradient(from var(--turn), var(--line) 55%, var(--accent)) border-box;
+  animation: stepTurn 1.1s linear infinite;
+}
+.stepList .run .stepText {
+  width: fit-content;
+  color: transparent;
+  background: linear-gradient(
+      100deg,
+      var(--muted) 38%,
+      var(--ink) 50%,
+      var(--muted) 62%
+    )
+    0 0/250% 100%;
+  background-clip: text;
+  animation: stepSweep 1.8s linear infinite;
+}
+@property --turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes stepTurn {
+  to {
+    --turn: 360deg;
+  }
+}
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes stepSweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -25% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live li,
+  .stepList .run .stepIcon,
+  .stepList .run .stepText {
+    animation: none;
+  }
+  .stepList .run .stepText {
+    color: var(--ink);
+    background: none;
+  }
+}
+
+/* Tables */
+.chatTable {
+  margin: 14px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.chatTable summary {
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  gap: 10px;
+}
+.chatTable summary svg:first-child {
+  color: var(--accent);
+}
+.chatTable summary:hover,
+.chatTable tr:hover {
+  background-color: var(--raised);
+}
+.chatTable[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.chatTable .rowCount {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tableScroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.tableScroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.chatTable table {
+  font-size: inherit;
+  line-height: inherit;
+}
+.chatTable :is(td, th) {
+  position: static;
+  width: auto;
+  text-align: left;
+  padding: 8px 16px;
+  font-weight: 500;
+  border-bottom: none;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  white-space: nowrap;
+}
+.chatTable th {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--raised);
+  font-weight: 600;
+}
+.chatTable .ordinal {
+  width: 46px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 12px;
+  padding-right: 4px;
+}
+.chatTable .numeric {
+  text-align: right;
+}
+.chatTable td.numeric {
+  font-weight: 600;
+  color: var(--ink);
+}
+.chatTable .scoreValue {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.scoreValue span:last-child {
+  min-width: 4.6ch;
+}
+.scoreValue .meter {
+  width: clamp(60px, 9vw, 108px);
+  height: 5px;
+  border-radius: 8px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.scoreValue .meter span {
+  display: block;
+  min-width: 0;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+}
+.scoreValue.low {
+  color: var(--low);
+}
+.scoreValue.low .meter span {
+  background: var(--low);
+}
+.tablePages {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 10px 7px 16px;
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.tablePages span:first-child {
+  margin-right: auto;
+}
+.reply .tablePages button,
+.cinema .reply .tablePages button {
+  border: 1px solid var(--line);
+  margin: 0;
+  padding: 5px;
+  color: var(--accent);
+}
+.tablePages button:disabled {
+  opacity: 0.36;
+}
+.reply:has(.chatTable) {
+  width: 100%;
+  max-width: 100%;
+}
+@media (max-width: 670px) {
+  .chatTable {
+    font-size: 13px;
+  }
+  .chatTable summary {
+    padding: 10px;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .chatTable .rowCount {
+    font-size: 11px;
+  }
+  .chatTable :is(td, th) {
+    padding: 9px;
+  }
+  .chatTable .ordinal {
+    width: 28px;
+    padding-right: 0;
+    font-size: 11px;
+  }
+  .scoreValue .meter {
+    width: 44px;
+  }
+  /* With several columns, the numbers matter more than their bars. */
+  .chatTable.wide .meter {
+    display: none;
+  }
+  .chatTable.wide :is(td, th) {
+    padding-inline: 6px;
+  }
+  .chatTable.wide th {
+    min-width: 0;
+  }
+  .chatTable th {
+    white-space: normal;
+    min-width: 76px;
+    overflow-wrap: normal;
+  }
+  .chatTable th.ordinal {
+    min-width: 28px;
+  }
+}
+.tableNote {
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.chatTable.dense :is(td, th) {
+  padding-inline: 9px;
+}

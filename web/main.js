@@ -8,7 +8,11 @@
   let bootstrapData = null;
   const resume = getLiveBinding();
   let currentPersona = resume?.persona || "gv_thilan";
-  let sessionId = "v1_sess_" + Math.random().toString(36).slice(2, 10);
+  let sessionId = "";
+  let turns = []; // What the open chat shows, saved so it can be drawn again.
+  let prompts = [];
+  let suggestion = "";
+  let pinned = true;
   let activeTraceId = null;
   let wireLogs = [];
   let activeStream = null;
@@ -22,6 +26,24 @@
   let currentDbPayload = null;
 
   const $ = (id) => document.getElementById(id);
+
+  const shell = window.createShell({
+    onNew() {
+      startSession();
+      openChat();
+      $("chat-input").focus({ preventScroll: true });
+    },
+    onOpen: openThread,
+    onDebug(on) {
+      // Technical pages have no place in the plain chat.
+      if (!on) {
+        if ($("split-workspace").classList.contains("logs-zoomed")) $("btn-zoom-logs").click();
+        const tab = document.querySelector(".tab-btn.active");
+        if (tab.classList.contains("debugOnly") || $("split-workspace").hidden) openChat();
+      }
+      renderSource();
+    },
+  });
 
   function showToast(msg) {
     const el = $("toast");
@@ -177,6 +199,7 @@
     badge.className = SESSION_API_KEY ? "key-badge active" : "key-badge idle";
     badge.textContent = SESSION_API_KEY ? "Đã nhận khóa · Chỉ RAM" : "Dùng cục bộ · Không cần khóa";
     $("btn-clear-key").hidden = !SESSION_API_KEY;
+    $("model-name").textContent = SESSION_API_KEY ? $("api-model-input").value : "Cục bộ";
     renderPersonaBanner();
     $("api-key-input").placeholder = SESSION_API_KEY ? "Nhập khóa mới để thay" : "API key (tùy chọn)";
   }
@@ -200,8 +223,10 @@
     SESSION_API_KEY = value;
     resetKeyInput();
     showToast("Đã nhận khóa cho tab này. Tải lại trang sẽ xóa khóa.");
+    $("settings-dialog").close();
     if (!$("split-workspace").hidden) $("chat-input").focus();
   });
+  $("api-model-input").addEventListener("change", updateApiKeyUi);
 
   $("btn-clear-key").addEventListener("click", () => {
     SESSION_API_KEY = "";
@@ -222,6 +247,7 @@
       item.disabled = host.dataset.provider === "anthropic" && item.value.startsWith("gpt-");
     }
     models.value = host.dataset.defaultModel;
+    updateApiKeyUi();
     // Never forward credentials across endpoints on a provider change.
     if (SESSION_API_KEY || $("api-key-input").value) {
       SESSION_API_KEY = "";
@@ -243,7 +269,7 @@
       <div class="empty-state">
         <div class="empty-icon">🧾</div>
         <div class="empty-title">Nhật ký gói tin thời gian thực</div>
-        <div class="empty-desc">Gửi 1 câu hỏi ở khung Chat bên cạnh hoặc chạy 1 MCP Tool để xem đầy đủ Header, Body và xử lý từng bước.</div>
+        <div class="empty-desc">Gửi 1 câu hỏi ở khung chat bên cạnh hoặc chạy 1 MCP Tool để xem đầy đủ Header, Body và xử lý từng bước.</div>
       </div>`;
   }
 
@@ -404,14 +430,14 @@
 
   $("btn-toggle-compact-json").addEventListener("click", (e) => {
     compactJsonLogs = !compactJsonLogs;
-    e.target.textContent = compactJsonLogs ? "📦 JSON Gọn" : "📄 JSON Full";
+    e.target.textContent = compactJsonLogs ? "JSON Gọn" : "JSON Full";
     rerenderAllWireLogs();
   });
 
   $("btn-zoom-logs").addEventListener("click", (e) => {
     const ws = $("split-workspace");
     const zoomed = ws.classList.toggle("logs-zoomed");
-    e.target.textContent = zoomed ? "⤡ Thu lại 2 cột" : "⤢ Phóng to";
+    e.target.textContent = zoomed ? "Thu lại 2 cột" : "Phóng to";
   });
 
   // Draggable vertical splitter between Left Logs and Center Main pane
@@ -428,7 +454,7 @@
     window.addEventListener("mousemove", (e) => {
       if (!dragging) return;
       const rect = ws.getBoundingClientRect();
-      const pct = Math.min(76, Math.max(26, ((e.clientX - rect.left) / rect.width) * 100));
+      const pct = Math.min(70, Math.max(24, ((rect.right - e.clientX) / rect.width) * 100));
       ws.style.setProperty("--logs-width", pct.toFixed(1) + "%");
     });
     window.addEventListener("mouseup", () => {
@@ -472,8 +498,28 @@
     documents.show(target === "documents" && !$("split-workspace").hidden);
     if (target === "database" && !currentDbTable) loadDbTier(currentDbTier);
     if (target === "reviews") feedback.load();
+    updateView();
   }
-  liveTabs.forEach((button) => button.addEventListener("click", () => selectLiveTab(button.dataset.tab)));
+  function openTab(target) {
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    showWorkspace();
+    selectLiveTab(target);
+  }
+  function openChat() { openTab("chat"); }
+  liveTabs.forEach((button) => button.addEventListener("click", () => openTab(button.dataset.tab)));
+
+  // The background moves only behind an empty chat, and one menu row is marked at a time.
+  function updateView() {
+    const chat = !$("split-workspace").hidden;
+    const empty = !document.querySelector("#chat-messages .exchange");
+    $("chat-editor").classList.toggle("welcome", empty);
+    if (empty) {
+      pinned = true;
+      $("to-bottom").hidden = true;
+    }
+    document.querySelector(".main-tabbar").classList.toggle("elsewhere", !chat);
+    shell.setCalm(!(chat && empty && $("tab-chat").classList.contains("active")));
+  }
 
   function showWorkspace() {
     const example = simulationLinks.find((link) => link.hash === location.hash);
@@ -484,6 +530,8 @@
       selectLiveTab("documents");
       return;
     }
+    // A direct link to a technical page turns the technical view on for this visit.
+    if (mode !== "chat" && !shell.debug) shell.setDebug(true, false);
     document.querySelectorAll(".workspace-nav a").forEach((link) => {
       if (link.dataset.workspace === mode) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
@@ -491,7 +539,6 @@
     $("split-workspace").hidden = mode !== "chat";
     $("live-schema-panel").hidden = mode !== "schema";
     $("simulation-panel").hidden = !example;
-    $("apikey-form").hidden = mode !== "chat";
     documents.show(mode === "chat" && $("tab-documents").classList.contains("active"));
     if (example) {
       simulationLinks.forEach((link) => {
@@ -508,6 +555,7 @@
     } else if (location.hash === "#chat") {
       selectLiveTab("chat");
     }
+    updateView();
   }
   window.addEventListener("hashchange", showWorkspace);
   document.addEventListener("DOMContentLoaded", showWorkspace, { once: true });
@@ -516,10 +564,6 @@
     selectLiveTab("chat");
     location.hash = "chat";
   });
-  document.querySelector('[data-workspace="chat"]').addEventListener("click", () => {
-    if (location.hash === "#chat") selectLiveTab("chat");
-  });
-
   // =========================================================================
   // PERSONAS & QUICK PROMPTS
   // =========================================================================
@@ -549,7 +593,14 @@
     if ($("tab-reviews").classList.contains("active")) feedback.load();
     const p = bootstrapData.personas.find((x) => x.username === currentPersona) || bootstrapData.personas[0];
     if (!p) return;
-    $("persona-dot").style.background = p.badge_color || "#2563eb";
+    $("profile-name").textContent = p.full_name;
+    $("profile-role").textContent = p.role_label;
+    // Titles and notes in brackets are not part of the name.
+    const words = p.full_name.replace(/\(.*\)/, "").trim().split(/\s+/);
+    $("profile-avatar").textContent = words.at(-1)[0];
+    const reviews = document.querySelector('[data-tab="reviews"]');
+    reviews.hidden = schema?.kind === "live" || !(shell.debug || ["GROUP_DIRECTOR", "PRINCIPAL"].includes(p.role_code));
+    if (reviews.hidden && reviews.classList.contains("active")) selectLiveTab("chat");
     const showSchool = !schema || schema.kind === "school";
     $("engine-status-text").textContent = showSchool
       ? `ClickHouse · ${bootstrapData.mcp_tools_spec.length} công cụ MCP · ${bootstrapData.engine?.host || "máy cục bộ"}`
@@ -557,7 +608,7 @@
     $("persona-summary").innerHTML = `<b>${escapeHtml(p.full_name)}</b> (${escapeHtml(p.role_label)})` +
       (showSchool ? ` · ${escapeHtml(p.rbac_note)}` : "");
 
-    const prompts = [];
+    prompts = [];
     if (!schema?.issue) {
       if (showSchool) {
         prompts.push(
@@ -578,27 +629,63 @@
         prompts.push(...questions.map(text => ({ label: text, text })));
       }
     }
-    const qp = $("quick-prompts");
-    qp.innerHTML = prompts
-      .map((item, idx) => `<button type="button" class="q-chip" data-idx="${idx}">${escapeHtml(item.label)}</button>`)
-      .join("");
-    qp.querySelectorAll(".q-chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const item = prompts[Number(btn.dataset.idx)];
-        $("chat-input").value = item.text;
-        $("chat-input").focus();
+    // Questions meant to be refused are for checking permissions, not for everyday use.
+    if (!shell.debug) prompts = prompts.filter((item) => !item.label.startsWith("🚫"));
+    prompts = prompts.map((item) => ({ ...item, label: item.label.replace(/^[^\p{L}\p{N}]+/u, (mark) => mark.includes("🚫") ? "Thử chặn · " : "") }));
+    function buttons(list, pick) {
+      return list.map((item) => {
+        const button = shell.el("button", "", item);
+        button.addEventListener("click", () => pick(item));
+        return button;
       });
+    }
+    function fill(text) {
+      $("samples-dialog").close();
+      $("chat-input").value = text;
+      $("chat-input").focus();
+      updateComposer();
+    }
+    $("quick-prompts").replaceChildren(...buttons(prompts.slice(0, 3).map((item) => item.text), fill));
+    $("samples-list").replaceChildren(...buttons(prompts.map((item) => item.text), fill));
+    if (shell.debug) $("samples-list").querySelectorAll("button").forEach((button, i) => {
+      if (prompts[i].label !== prompts[i].text) button.append(shell.el("small", "", prompts[i].label));
     });
+    const intro = document.querySelector(".introText");
+    if (intro) intro.textContent = introText();
+    updateComposer();
   }
 
-  const schoolWelcome = $("chat-messages").innerHTML;
+  function introText() {
+    if (schema) return schema.label;
+    const p = bootstrapData?.personas.find((x) => x.username === currentPersona);
+    return p ? `${p.full_name}, ${p.role_label}. Dữ liệu mô phỏng.` : "";
+  }
+  function welcomeHtml() {
+    const hint = !schema ? "" : schema.issue ? 'Mở <a href="#schema">Schema</a> để kiểm tra kết nối hoặc chọn nguồn.'
+      : schema.kind === "live" ? "Câu hỏi chạy theo quyền của tài khoản DB."
+      : schema.connected ? "Hỏi về bảng, số liệu hoặc tài liệu của nguồn đang chọn."
+      : "DDL chỉ mô tả bảng, cột và khóa ngoại. Nguồn này không có bản ghi hoặc tài liệu đi kèm.";
+    return `<div class="intro">
+      <canvas class="halo" aria-hidden="true"></canvas>
+      <h1><span class="introTitle">${schema ? "Dữ liệu" : "Học vụ"}</span><span class="introAsk">Bạn muốn biết gì?</span></h1>
+      <p class="introText">${escapeHtml(introText())}</p>
+      ${hint ? `<p>${hint}</p>` : ""}
+    </div>`;
+  }
+
   function updateComposer() {
     const blocked = !!schema?.issue;
-    $("chat-input").disabled = blocked;
-    $("btn-send").disabled = blocked || !!activeStream;
-    $("chat-input").placeholder = blocked ? "Hãy kết nối lại schema"
-      : schema?.kind === "live" ? "Hỏi về số liệu, bảng hoặc khóa ngoại…"
-      : schema?.kind === "metadata" ? "Hỏi về bảng, cột hoặc liên kết…" : "Hỏi về tài liệu hoặc dữ liệu…";
+    const input = $("chat-input");
+    const busy = !!activeStream;
+    suggestion = blocked || busy ? "" : prompts.find((item) => !turns.some((turn) => turn.question === item.text))?.text || "";
+    input.disabled = blocked;
+    $("btn-send").hidden = busy;
+    $("btn-stop").hidden = !busy;
+    $("btn-send").disabled = blocked || busy || !input.value.trim();
+    $("btn-fill").hidden = !suggestion || !!input.value;
+    $("btn-samples").disabled = blocked || busy || !prompts.length;
+    input.placeholder = blocked ? "Hãy kết nối lại schema" : busy ? "Đang trả lời…" : suggestion
+      || (schema?.kind === "metadata" ? "Hỏi về bảng, cột hoặc liên kết…" : "Nhập câu hỏi của bạn…");
   }
 
   function renderSource() {
@@ -606,9 +693,13 @@
     const label = live ? `${schema.label} · ${schema.table_count} bảng · ${schema.fk_count} khóa ngoại`
       : schema ? `${schema.label} · ${schema.connected ? "Có dữ liệu" : "Chỉ cấu trúc"}` : "Học vụ · ClickHouse";
     // The other tabs operate on the school demo or its document library.
-    for (const button of liveTabs) button.hidden = live && button.dataset.tab !== "chat";
+    for (const button of liveTabs) if (button.dataset.tab !== "reviews") button.hidden = live && button.dataset.tab !== "chat";
     if (live && !$("tab-chat").classList.contains("active")) selectLiveTab("chat");
     $("chat-source-bar").classList.toggle("blocked", !!schema?.issue);
+    $("chat-source-bar").classList.toggle("debugOnly", !schema);
+    const unsaved = "Chat với nguồn dữ liệu khác không được lưu.";
+    if (schema) shell.warn(unsaved);
+    else if (shell.notice === unsaved) shell.warn("");
     $("chat-source").textContent = `Nguồn · ${schema?.issue || label}`;
     $("chat-schema-link").textContent = live && schema.schema_id ? "Xem schema" : schema?.issue ? "Kết nối lại" : "Chọn schema";
     $("chat-disconnect").hidden = !live || !schema.schema_id;
@@ -618,26 +709,53 @@
     updateComposer();
   }
 
-  function schemaWelcome() {
-    const hint = schema.issue ? 'Mở <a href="#schema">Schema</a> để kiểm tra kết nối hoặc chọn nguồn.'
-      : schema.kind === "live" ? 'Hỏi trực tiếp theo quyền của tài khoản DB. Xem bảng, cột và đường JOIN trong <a href="#schema">Schema</a>.'
-      : schema.connected ? "Hỏi về bảng, số liệu hoặc tài liệu của nguồn đang chọn. Chat tự kết hợp các nguồn khi cần."
-      : "DDL chỉ mô tả bảng, cột và khóa ngoại. Nguồn này không có bản ghi hoặc tài liệu đi kèm.";
-    return `<div class="chat-welcome">
-      <div class="welcome-title">${escapeHtml(schema.label)}</div>
-      <p>${hint}</p>
-      ${schema.issue ? "" : "<p>Chọn gợi ý rồi bấm <b>Gửi</b> để thử ngay. Khi dùng khóa, mô hình có thể tính phí.</p>"}
-    </div>`;
-  }
-
   function startSession() {
     activeStream?.abort();
     activeStream = null;
-    sessionId = "v1_sess_" + currentPersona + "_" + Math.random().toString(36).slice(2, 10);
+    shell.setBusy(false);
+    sessionId = "v1_sess_" + currentPersona + "_" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+    turns = [];
+    shell.setActive("");
     $("chat-input").value = "";
-    $("chat-messages").innerHTML = schema ? schemaWelcome() : schoolWelcome;
+    $("chat-messages").innerHTML = welcomeHtml();
     clearLogs();
     renderSource();
+    updateView();
+  }
+
+  // Saved chats always belong to the school data.
+  function openThread(thread) {
+    if (schema && !documents.canLeave()) return;
+    schema = null;
+    startSession();
+    openChat();
+    sessionId = thread.id;
+    turns = thread.turns.slice();
+    $("chat-messages").replaceChildren();
+    for (const turn of turns) {
+      const answer = createAnswer(turn.question, { local: turn.local });
+      for (const [type, data] of turn.events) answer.apply(type, data);
+      answer.finish();
+    }
+    shell.setActive(thread.id);
+    updateComposer();
+    updateView();
+    $("chat-messages").scrollTop = $("chat-messages").scrollHeight;
+    $("chat-input").focus({ preventScroll: true });
+  }
+
+  function saveTurn(turn, session, persona) {
+    const before = shell.find(session);
+    shell.save({
+      id: session, owner: persona, updated: Date.now(),
+      title: before?.title || turn.question.replace(/\s+/g, " ").slice(0, 120),
+      turns: [...(before?.turns || []), turn],
+    });
+  }
+
+  async function loadHistory() {
+    const last = await shell.setOwner(currentPersona);
+    if (last && last.owner === currentPersona && !schema && !turns.length && !activeStream && !$("chat-input").value) openThread(last);
   }
 
   // A stale binding stays blocked until the user explicitly reconnects or chooses school data.
@@ -679,8 +797,9 @@
     }
     const replaceWelcome = !!schema.issue;
     schema = selectedSchema(detail);
-    if (replaceWelcome) $("chat-messages").innerHTML = schemaWelcome();
+    if (replaceWelcome) $("chat-messages").innerHTML = welcomeHtml();
     renderSource();
+    updateView();
   });
   document.addEventListener("mcp-live-closed", ({ detail }) => {
     if (!matchesLive(detail)) return;
@@ -692,8 +811,6 @@
     schema = null;
     startSession();
   });
-
-  $("btn-new-session").addEventListener("click", startSession);
 
   $("persona-select").addEventListener("change", (e) => {
     if (currentPersona === e.target.value) return;
@@ -707,6 +824,7 @@
     $("rls-result").hidden = true;
     $("lab-tool-output").textContent = "Chạy lại công cụ với vai trò vừa chọn.";
     startSession();
+    loadHistory();
     if (currentDbTier === "ai_mcp") loadDbTier("ai_mcp");
   });
 
@@ -835,105 +953,91 @@
     return visible.length ? visible : allCols;
   }
 
-  function buildInlineTableHtml(pt, opts = {}) {
-    if (!pt || !Array.isArray(pt.rows) || pt.rows.length === 0) return "";
+  // Averages and exam marks out of ten also get a bar.
+  const SCORE_COLS = new Set(["tx_avg", "gk", "ck", "term_avg", "dtb_gk", "dtb_ck", "avg_ck", "ck_min", "min_ck", "ck_max"]);
+
+  function buildTable(pt, { generic, dialect, open }) {
     const allCols = pt.columns && pt.columns.length ? pt.columns : Object.keys(pt.rows[0]);
     const aiLabels = pt.column_labels && typeof pt.column_labels === "object" ? pt.column_labels : {};
-
-    const cols = opts.generic ? allCols : schoolColumns(allCols, aiLabels, pt.rows);
-    const head = cols
-      .map((c) => {
-        const label = (Object.hasOwn(aiLabels, c) && aiLabels[c]) || (opts.generic ? c : FRIENDLY_COL_LABELS[c]) || c.replace(/_/g, " ").replace(/^\w/, (ch) => ch.toUpperCase());
-        return `<th title="${escapeHtml(c)}">${escapeHtml(label)}</th>`;
-      })
-      .join("");
-    const rows = pt.rows
-      .map((r) => `<tr>${cols.map((c) => `<td>${escapeHtml(formatCellValue(opts.generic ? "" : c, r[c]))}</td>`).join("")}</tr>`)
-      .join("");
-    const rowCnt = pt.row_count ?? pt.rows.length;
-    const titleText = pt.explanation || "Kết quả truy vấn";
-    const engine = opts.generic
-      ? ({ sqlite: "SQLite", postgres: "PostgreSQL", mysql: "MySQL" }[opts.dialect] || "MCP")
-      : pt.engine_mode || "ClickHouse";
-    const isCollapsed = !!opts.collapsed;
-    return `
-      <div class="inline-table-card${isCollapsed ? " collapsed" : ""}">
-        <div class="inline-table-head" title="Bấm để mở rộng / thu gọn bảng dữ liệu">
-          <span class="inline-table-title">📊 <span>${escapeHtml(titleText)}</span> (${escapeHtml(rowCnt)} dòng)</span>
-          <span class="inline-table-right">
-            <span class="inline-table-engine">${escapeHtml(engine)}</span>
-            <span class="inline-table-toggle">${isCollapsed ? "▼ Xem bảng" : "▲ Thu gọn"}</span>
-          </span>
-        </div>
-        <div class="inline-table-scroll" style="display:${isCollapsed ? "none" : "block"};">
-          <table class="data-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
-        </div>
-      </div>`;
-  }
-
-  function bindTableToggles(container) {
-    container.querySelectorAll(".inline-table-head").forEach((headEl) => {
-      if (headEl.dataset.bound) return;
-      headEl.dataset.bound = "1";
-      headEl.addEventListener("click", () => {
-        const card = headEl.closest(".inline-table-card");
-        if (!card) return;
-        const collapsed = card.classList.toggle("collapsed");
-        const scrollEl = card.querySelector(".inline-table-scroll");
-        if (scrollEl) scrollEl.style.display = collapsed ? "none" : "block";
-        const tog = headEl.querySelector(".inline-table-toggle");
-        if (tog) tog.textContent = collapsed ? "▼ Xem bảng" : "▲ Thu gọn";
-      });
+    const cols = generic ? allCols : schoolColumns(allCols, aiLabels, pt.rows);
+    const isNumber = (value) => value !== "" && typeof value !== "boolean" && Number.isFinite(Number(value));
+    const columns = cols.map((c) => {
+      const values = pt.rows.map((r) => r[c]).filter((v) => v !== null && v !== undefined && v !== "");
+      return {
+        name: (Object.hasOwn(aiLabels, c) && aiLabels[c]) || (generic ? c : FRIENDLY_COL_LABELS[c]) || c.replace(/_/g, " ").replace(/^\w/, (ch) => ch.toUpperCase()),
+        numeric: c !== "term_id" && !/^(is|has)_|_id$/.test(c) && values.length > 0 && values.every(isNumber),
+        score: !generic && SCORE_COLS.has(c),
+      };
     });
+    const rows = pt.rows.map((r) => cols.map((c, i) => {
+      const value = r[c];
+      const cell = { text: formatCellValue(generic ? "" : c, value) };
+      if (columns[i].numeric) cell.text = cell.text.replace(".", ",");
+      const score = Number(value);
+      if (columns[i].score && columns[i].numeric && value !== null && value !== undefined && value !== "" && score >= 0 && score <= 10) {
+        cell.percent = score * 10;
+        cell.low = score < 5;
+      }
+      return cell;
+    }));
+    const engine = generic
+      ? ({ sqlite: "SQLite", postgres: "PostgreSQL", mysql: "MySQL" }[dialect] || "MCP")
+      : pt.engine_mode || "ClickHouse";
+    return window.createChatTable({
+      title: pt.explanation || "Kết quả truy vấn", columns, rows, engine, open, count: pt.row_count ?? pt.rows.length,
+    }, shell);
   }
 
-  function keepAnswerTopVisible(feed, asstRow) {
-    if (!feed || !asstRow) return;
-    const maxScroll = Math.max(0, asstRow.offsetTop - 16);
-    const target = Math.min(feed.scrollHeight - feed.clientHeight, maxScroll);
-    if (target > feed.scrollTop) {
-      feed.scrollTop = target;
-    }
+  // Follow new text unless the reader has scrolled away.
+  $("chat-messages").addEventListener("scroll", () => {
+    const log = $("chat-messages");
+    pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    $("to-bottom").hidden = pinned;
+  });
+  $("to-bottom").addEventListener("click", () => { $("chat-messages").scrollTop = $("chat-messages").scrollHeight; });
+  function follow(row) {
+    if (!pinned) return;
+    const log = $("chat-messages");
+    // A long answer is read from its first line, so never scroll past that.
+    const top = row.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 12;
+    log.scrollTop = Math.min(log.scrollHeight, top);
   }
 
-  function createAssistantMessageShell() {
+  function createExchange(question) {
     const feed = $("chat-messages");
-    const welcome = feed.querySelector(".chat-welcome");
-    if (welcome) welcome.remove();
-
-    const row = document.createElement("div");
-    row.className = "msg-row assistant";
+    feed.querySelector(".intro")?.remove();
+    const row = shell.el("div", "exchange");
     row.innerHTML = `
-      <div class="msg-bubble">
-        <div class="thinking-box">
-          <button type="button" class="thinking-head" aria-expanded="true">
-            <div class="thinking-head-left">
-              <div class="think-spinner"></div>
-              <span class="think-title" aria-live="polite">Đang tiếp nhận câu hỏi</span>
-            </div>
-            <span class="think-toggle">Thu gọn ▴</span>
-          </button>
-          <div class="thinking-body"></div>
+      <div class="question"></div>
+      <div class="reply">
+        <strong>LMS AI</strong>
+        <div class="thinkLine" role="status">Đang xem câu hỏi</div>
+        <div class="thoughts live debugOnly" hidden>
+          <button type="button" aria-expanded="true"><span class="thoughtsTitle"></span></button>
+          <div class="stepDrawer"><ol class="stepList"></ol></div>
         </div>
-        <div class="msg-answer"></div>
+        <div class="answerText msg-answer"></div>
         <div class="msg-table-slot"></div>
         <div class="msg-extra"></div>
         <div class="msg-sources"></div>
-        <div class="msg-meta" style="display:none;"></div>
+        <div class="msg-meta debugOnly" hidden></div>
+        <div class="answerActions" hidden></div>
       </div>`;
-
-    const tBox = row.querySelector(".thinking-box");
-    const tToggle = row.querySelector(".think-toggle");
-    tBox.querySelector(".thinking-head").addEventListener("click", () => {
-      const col = tBox.classList.toggle("collapsed");
-      tBox.dataset.touched = 'yes';
-      tToggle.textContent = col ? 'Xem chi tiết ▾' : 'Thu gọn ▴';
-      tBox.querySelector('.thinking-head').setAttribute('aria-expanded',String(!col));
-    });
-
-    feed.appendChild(row);
-    feed.scrollTop = feed.scrollHeight;
+    row.querySelector(".question").textContent = question;
+    const thoughts = row.querySelector(".thoughts");
+    const toggle = thoughts.querySelector("button");
+    toggle.append(shell.icon("chevron-down"));
+    toggle.addEventListener("click", () => openThoughts(thoughts, !thoughts.classList.contains("open")));
+    openThoughts(thoughts, true);
+    feed.append(row);
+    updateView();
     return row;
+  }
+
+  function openThoughts(box, open) {
+    box.classList.toggle("open", open);
+    box.querySelector("button").setAttribute("aria-expanded", String(open));
+    box.querySelector(".stepDrawer").inert = !open;
   }
 
   function usageLabel(u) {
@@ -957,48 +1061,48 @@
   }
 
   function upsertThinkingStep(row, step) {
-    const box = row.querySelector('.thinking-box');
-    const heading = box.querySelector('.think-title');
-    const label = step.label || 'Đang tra cứu';
-    if (step.status === 'running') heading.textContent = label;
-    if (step.step_id === 'model' && step.status === 'running') return;
-    let item = [...box.querySelectorAll('.think-item')].find(el => el.dataset.step === step.step_id);
-    if (!item) {
-      item = document.createElement('div');
-      item.dataset.step = step.step_id;
-      item.className = 'think-item';
-      box.querySelector('.thinking-body').append(item);
+    const box = row.querySelector(".thoughts");
+    const label = step.label || "Đang tra cứu";
+    if (step.status === "running") {
+      box.querySelector(".thoughtsTitle").textContent = label;
+      // The plain chat names only the lookups themselves.
+      if (/^mcp_/.test(step.step_id)) row.querySelector(".thinkLine").textContent = label;
     }
-    item.dataset.status = step.status;
+    if (step.step_id === "model" && step.status === "running") return;
+    box.hidden = false;
+    const list = box.querySelector(".stepList");
+    let item = [...list.children].find((el) => el.dataset.step === step.step_id);
+    if (!item) {
+      item = shell.el("li");
+      item.dataset.step = step.step_id;
+      list.append(item);
+    }
+    const stopped = ["error", "blocked"].includes(step.status);
+    item.className = step.status === "running" ? "run" : stopped ? "stop" : "";
     const duration = parseFloat(step.ms);
-    const time = !Number.isFinite(duration) ? '' : duration >= 1000 ? (duration/1000).toFixed(1)+' s' : Math.round(duration)+' ms';
-    const mark = {running:'·', error:'!', blocked:'!', done:'✓'}[step.status] || '·';
-    item.innerHTML = '<span class="think-check" aria-hidden="true">'+mark+'</span>' +
-      '<div class="think-text-col"><div class="think-step-label">'+escapeHtml(label)+'</div>' +
-      (step.detail ? '<div class="think-detail">'+escapeHtml(step.detail)+'</div>' : '') +
-      '</div><span class="think-ms">'+time+'</span>';
+    const time = !Number.isFinite(duration) ? "" : duration >= 1000 ? (duration / 1000).toFixed(1) + " s" : Math.round(duration) + " ms";
+    const mark = shell.el("span", "stepIcon");
+    mark.append(shell.icon(stopped ? "ban" : /^mcp_/.test(step.step_id) ? "database" : step.step_id === "ingress" ? "shield-check" : "text-search"));
+    const text = shell.el("div");
+    text.append(shell.el("span", "stepText", label));
+    if (step.detail) text.append(shell.el("small", "", step.detail));
+    item.replaceChildren(mark, text, shell.el("span", "stepTime", time));
   }
 
-  function endActivity(box, total, failed = false) {
-    if (!box.querySelector(".think-item")) {
-      box.classList.add("done");
-      box.hidden = true;
-      return;
-    }
-    const warnings = box.querySelectorAll('[data-status=error],[data-status=blocked]').length;
-    const queries = box.querySelectorAll('[data-step^=mcp_]').length;
-    const parts = [failed ? 'Đã dừng' : 'Đã xử lý'];
-    if (queries) parts.push(queries+' lần tra cứu');
-    if (warnings) parts.push(warnings+' lần bị chặn hoặc lỗi');
-    if (total) parts.push((total/1000).toFixed(1)+' giây');
-    box.classList.add('done');
-    box.classList.toggle('has-warnings', !!warnings || failed);
-    box.querySelector('.think-spinner')?.remove();
-    box.querySelector('.think-title').textContent = parts.join(' · ');
-    if (!box.dataset.touched && !failed) box.classList.add('collapsed');
-    const closed = box.classList.contains('collapsed');
-    box.querySelector('.think-toggle').textContent = closed ? 'Xem chi tiết ▾' : 'Thu gọn ▴';
-    box.querySelector('.thinking-head').setAttribute('aria-expanded',String(!closed));
+  function endActivity(row, total, failed = false) {
+    const box = row.querySelector(".thoughts");
+    row.querySelector(".thinkLine").hidden = true;
+    if (!box.classList.contains("live")) return;
+    box.classList.remove("live");
+    box.querySelectorAll(".run").forEach((item) => { item.className = failed ? "stop" : ""; });
+    const warnings = box.querySelectorAll(".stop").length;
+    const queries = box.querySelectorAll('[data-step^="mcp_"]').length;
+    const parts = [failed ? "Đã dừng" : "Đã xử lý"];
+    if (queries) parts.push(queries + " lần tra cứu");
+    if (warnings) parts.push(warnings + " lần bị chặn hoặc lỗi");
+    if (total) parts.push((total / 1000).toFixed(1) + " giây");
+    box.querySelector(".thoughtsTitle").textContent = parts.join(" · ");
+    if (!failed) openThoughts(box, false);
   }
 
   function stringList(values) {
@@ -1018,6 +1122,7 @@
     for (const [label, values] of [["Nguồn", names], ["Công cụ", new Set(stringList(tools_used))]]) {
       if (!values.size) continue;
       const line = document.createElement("div");
+      if (label === "Công cụ") line.className = "debugOnly";
       const heading = document.createElement("strong");
       heading.textContent = label;
       line.append(heading, document.createTextNode(" · " + [...values].join(", ")));
@@ -1025,36 +1130,123 @@
     }
   }
 
+  function copyButton(read) {
+    const button = shell.el("button", "", "Sao chép");
+    button.prepend(shell.icon("copy"));
+    button.addEventListener("click", () => copyText(read()));
+    return button;
+  }
+
+  // Draws one answer from its events, either as they arrive or from a saved chat.
+  function createAnswer(question, { local, binding, cfg }) {
+    const row = createExchange(question);
+    const answerEl = row.querySelector(".msg-answer");
+    const tableSlot = row.querySelector(".msg-table-slot");
+    const metaEl = row.querySelector(".msg-meta");
+    const evidence = {};
+    let text = "";
+    let usage;
+
+    function apply(type, data) {
+      if ((data.sources || data.tools_used) && ["answer", "answer_delta", "done"].includes(type)) {
+        if (Array.isArray(data.sources)) evidence.sources = data.sources;
+        if (Array.isArray(data.tools_used)) evidence.tools_used = data.tools_used;
+        renderEvidence(row, evidence);
+      }
+      if (!local && (type === "usage" || data.usage)) {
+        usage = data.usage || data;
+        metaEl.hidden = false;
+        metaEl.innerHTML = usageLabel(usage);
+      }
+      if (type === "thinking_step") upsertThinkingStep(row, data);
+      else if (type === "thinking_done") endActivity(row, data.total_ms, !!data.failed);
+      else if (type === "table_ready" && !data.suppress_ui_table) {
+        const list = (Array.isArray(data.tables) && data.tables.length ? data.tables : [data.primary_table])
+          .filter((table) => table && Array.isArray(table.rows) && table.rows.length);
+        tableSlot.replaceChildren(...list.map((table) => buildTable(table, {
+          open: list.length === 1, generic: binding && binding.kind !== "school", dialect: binding?.dialect,
+        })));
+      } else if (type === "answer" || type === "answer_delta") {
+        text = type === "answer" ? data.answer || data.text || text : data.append ? text + (data.delta || "") : data.delta || "";
+        answerEl.innerHTML = formatSimpleMarkdown(text);
+        if (text) row.querySelector(".thinkLine").hidden = true;
+      } else if (type === "error") {
+        fail(data.message);
+      } else if (type === "done") {
+        if (data.answer?.trim()) text = data.answer;
+        // Keep the document name once in the verified source list for a single local citation.
+        if (local && evidence.sources?.length === 1 && evidence.sources[0]?.source) {
+          const citation = `Theo ${evidence.sources[0].source}`;
+          text = text.split("\n\n").filter((part) => part !== citation).join("\n\n");
+        }
+        answerEl.innerHTML = formatSimpleMarkdown(text);
+        feedback.show(row, data);
+        const actions = row.querySelector(".answerActions");
+        if (text) actions.prepend(copyButton(() => text.replaceAll("**", "")));
+        actions.hidden = !actions.children.length;
+        if (local && text) trimTitles();
+        endActivity(row, data.total_duration_ms);
+        const model = local ? "Cục bộ" : [data.llm_provider || cfg?.provider, data.llm_model || cfg?.model].filter(Boolean).join(" · ");
+        const badges = [[model, "blue"], [data.total_duration_ms != null ? `${data.total_duration_ms} ms` : "", "slate"]];
+        metaEl.hidden = false;
+        metaEl.innerHTML = badges.filter(([label]) => label).map(([label, color]) => `<span class="badge badge-${color}">${escapeHtml(label)}</span>`).join("") +
+          (local ? "" : usageLabel(usage)) +
+          (data.trace_id ? `<span class="badge badge-slate">Trace ${escapeHtml(data.trace_id)}</span>` : "");
+        return { model, text };
+      }
+    }
+
+    // Local tables arrive before the answer. Keep their scope and drop only a repeated note.
+    function trimTitles() {
+      tableSlot.querySelectorAll(".tableTitle").forEach((title) => {
+        const full = title.textContent;
+        if (text.includes(full)) {
+          title.textContent = "Kết quả truy vấn";
+          return;
+        }
+        for (const separator of full.matchAll(/[.!?]\s+/g)) {
+          const note = full.slice(separator.index + separator[0].length);
+          if (note && text.includes(note)) {
+            title.textContent = full.slice(0, separator.index + 1);
+            break;
+          }
+        }
+      });
+    }
+
+    function fail(message) {
+      answerEl.textContent = message || "Không nhận được phản hồi từ máy chủ.";
+      answerEl.setAttribute("role", "alert");
+      row.querySelector(".reply").classList.add("failed");
+      endActivity(row, 0, true);
+    }
+
+    return { row, apply, fail, finish: () => endActivity(row, 0, true) };
+  }
+
   async function sendChatMessage(message, local) {
     if (activeStream || !message.trim() || schema?.issue) return;
     const controller = new AbortController();
     activeStream = controller;
     const binding = schema;
+    const session = sessionId;
+    const persona = currentPersona;
+    pinned = true;
+    shell.setBusy(true);
     updateComposer();
 
     clearLogs();
     const cfg = activeConfig();
     $("logs-trace-info").textContent = local ? `Cục bộ · ${cfg.role}` : `Đang chạy · ${cfg.role} · ${cfg.provider} · ${cfg.model}`;
 
-    const feed = $("chat-messages");
-    const welcome = feed.querySelector(".chat-welcome");
-    if (welcome) welcome.remove();
-
-    const userRow = document.createElement("div");
-    userRow.className = "msg-row user";
-    userRow.innerHTML = `<div class="msg-bubble">${escapeHtml(message)}</div>`;
-    feed.appendChild(userRow);
-
-    const asstRow = createAssistantMessageShell();
-    const answerEl = asstRow.querySelector(".msg-answer");
-    const tableSlot = asstRow.querySelector(".msg-table-slot");
-    const metaEl = asstRow.querySelector(".msg-meta");
-    const thinkBox = asstRow.querySelector(".thinking-box");
+    const view = createAnswer(message, { local, binding, cfg });
+    follow(view.row);
+    const turn = { question: message, local, answer: "", events: [] };
 
     const reqPayload = {
-      persona: currentPersona,
+      persona,
       ...(binding && { schema_id: binding.schema_id }),
-      session_id: sessionId,
+      session_id: session,
       message,
       ...(!local && {
         llm_provider: cfg.provider,
@@ -1062,26 +1254,35 @@
         llm_model: cfg.model,
         llm_base_url: cfg.base_url,
       }),
-      debug_inspector: true,
+      debug_inspector: shell.debug,
     };
 
-    // Also protect the inspector and JSON export if an upstream error echoes credentials.
+    // Also protect the inspector, saved chats and JSON export if an upstream error echoes credentials.
     const redact = (value) => typeof value === "string" && cfg.api_key
       ? value.replaceAll(cfg.api_key, "••••") : value;
     function safeValue(field, value) {
       if (/^(authorization|x-api-key|(?:llm_)?api_key)$/i.test(field)) return "••••";
       return redact(value);
     }
+    function keep(type, data) {
+      if (["thinking_step", "usage"].includes(type)) {
+        // Only the latest news about a step is worth keeping.
+        turn.events = turn.events.filter(([t, d]) => t !== type || d.step_id !== data.step_id);
+      } else if (!["table_ready", "thinking_done", "done", "error"].includes(type)) return;
+      turn.events.push([type, data]);
+    }
     function showChatError(status, text, invalidSession = false) {
-      const error = redact(text || "Không nhận được phản hồi từ máy chủ.");
-      answerEl.textContent = error;
-      answerEl.setAttribute("role", "alert");
+      const error = { message: redact(text || "Không nhận được phản hồi từ máy chủ.") };
+      view.apply("error", error);
+      keep("error", error);
+      finished = true;
       $("logs-trace-info").textContent = `Đã dừng · ${status || ""}`;
       if (binding && invalidSession && binding.kind !== "live") {
         invalidateSchema("Phiên schema không còn hợp lệ. Hãy kết nối lại MCP.");
         renderSource();
       }
     }
+    let finished = false;
     try {
       const resp = await fetch("/api/chat/stream", {
         method: "POST", mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error",
@@ -1105,9 +1306,6 @@
       const reader = resp.body.getReader();
       const decoder = new TextDecoder("utf-8");
       let buffer = "";
-      let streamedAnswer = "";
-      const evidence = {};
-      let usage;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -1132,98 +1330,25 @@
           try { evData = JSON.parse(evDataStr, safeValue); }
           catch (_) { continue; }
 
-          if ((evData.sources || evData.tools_used) && ["answer", "answer_delta", "done"].includes(evType)) {
-            if (Array.isArray(evData.sources)) evidence.sources = evData.sources;
-            if (Array.isArray(evData.tools_used)) evidence.tools_used = evData.tools_used;
-            renderEvidence(asstRow, evidence);
-          }
-          if (!local && (evType === "usage" || evData.usage)) {
-            usage = evData.usage || evData;
-            metaEl.style.display = "flex";
-            metaEl.innerHTML = usageLabel(usage);
-          }
-          if (evType === "thinking_step") {
-            upsertThinkingStep(asstRow, evData);
-          } else if (evType === "wire_log") {
+          if (evType === "wire_log") {
             appendWireLog(evData);
-          } else if (evType === "thinking_done") {
-            endActivity(thinkBox, evData.total_ms, !!evData.failed);
-          } else if (evType === "table_ready") {
-            if (!evData.suppress_ui_table) {
-              const tblList = Array.isArray(evData.tables) && evData.tables.length
-                ? evData.tables
-                : (evData.primary_table ? [evData.primary_table] : []);
-              if (tblList.length) {
-                const collapseAll = tblList.length > 1;
-                tableSlot.innerHTML = tblList
-                  .map((t) => {
-                    const cnt = t.row_count ?? (Array.isArray(t.rows) ? t.rows.length : 0);
-                    return buildInlineTableHtml(t, { collapsed: collapseAll || cnt > 5, generic: binding && binding.kind !== "school", dialect: binding?.dialect });
-                  })
-                  .join("");
-                bindTableToggles(tableSlot);
-              }
-            }
-          } else if (evType === "answer") {
-            streamedAnswer = evData.answer || evData.text || streamedAnswer;
-            answerEl.innerHTML = formatSimpleMarkdown(streamedAnswer);
-          } else if (evType === "answer_delta") {
-            if (evData.append) {
-              streamedAnswer += (evData.delta || "");
-            } else {
-              streamedAnswer = (evData.delta || "");
-            }
-            answerEl.innerHTML = formatSimpleMarkdown(streamedAnswer);
-          } else if (evType === "done") {
-            if (evData.answer?.trim()) streamedAnswer = evData.answer;
-            // Keep the document name once in the verified source list for a single local citation.
-            if (local && evidence.sources?.length === 1 && evidence.sources[0]?.source) {
-              const citation = `Theo ${evidence.sources[0].source}`;
-              streamedAnswer = streamedAnswer.split("\n\n").filter(part => part !== citation).join("\n\n");
-            }
-            answerEl.innerHTML = formatSimpleMarkdown(streamedAnswer);
-            feedback.show(asstRow, evData);
-            // Local tables arrive before the answer. Keep their scope and drop only a repeated note.
-            if (local && streamedAnswer) {
-              tableSlot.querySelectorAll(".inline-table-title > span").forEach(title => {
-                const text = title.textContent;
-                if (streamedAnswer.includes(text)) {
-                  title.textContent = "Kết quả truy vấn";
-                  return;
-                }
-                for (const separator of text.matchAll(/[.!?]\s+/g)) {
-                  const note = text.slice(separator.index + separator[0].length);
-                  if (note && streamedAnswer.includes(note)) {
-                    title.textContent = text.slice(0, separator.index + 1);
-                    break;
-                  }
-                }
-              });
-            }
-            if (!thinkBox.classList.contains("done")) endActivity(thinkBox, evData.total_duration_ms);
-            activeTraceId = evData.trace_id || activeTraceId;
-            const model = local ? "Cục bộ"
-              : `${evData.llm_provider || cfg.provider} · ${evData.llm_model || cfg.model}`;
-            const duration = evData.total_duration_ms != null ? `${evData.total_duration_ms} ms` : "";
-            $("logs-trace-info").textContent = [activeTraceId, model, duration].filter(Boolean).join(" · ");
-            metaEl.style.display = "flex";
-            metaEl.innerHTML = `
-              <span class="badge badge-blue">${escapeHtml(model)}</span>
-              ${duration ? `<span class="badge badge-slate">${escapeHtml(duration)}</span>` : ""}
-              ${local ? "" : usageLabel(usage)}
-              ${activeTraceId ? `<span class="badge badge-slate">Trace ${escapeHtml(activeTraceId)}</span>` : ""}
-            `;
-            keepAnswerTopVisible(feed, asstRow);
-            return;
-          } else if (evType === "error") {
+            continue;
+          }
+          if (evType === "error") {
             showChatError(evData.status, evData.message, evData.invalid_schema === true);
-            keepAnswerTopVisible(feed, asstRow);
+            follow(view.row);
             return;
           }
-          if (evType === "thinking_step") {
-            feed.scrollTop = feed.scrollHeight;
-          } else if (evType === "answer_delta" || evType === "table_ready") {
-            keepAnswerTopVisible(feed, asstRow);
+          const result = view.apply(evType, evData);
+          keep(evType, evData);
+          follow(view.row);
+          if (evType === "done") {
+            finished = true;
+            turn.answer = result.text;
+            activeTraceId = evData.trace_id || activeTraceId;
+            const duration = evData.total_duration_ms != null ? `${evData.total_duration_ms} ms` : "";
+            $("logs-trace-info").textContent = [activeTraceId, result.model, duration].filter(Boolean).join(" · ");
+            return;
           }
         }
       }
@@ -1231,15 +1356,38 @@
       if (!controller.signal.aborted) showChatError(null, `Lỗi kết nối · ${err.message}`);
     } finally {
       controller.abort();
+      if (finished && activeStream === controller) {
+        turns.push(turn);
+        if (!binding) {
+          saveTurn(turn, session, persona);
+          shell.setActive(session);
+        }
+      }
       if (activeStream === controller) {
-        if (!thinkBox.classList.contains("done")) endActivity(thinkBox, 0, true);
         activeStream = null;
+        shell.setBusy(false);
         updateComposer();
         if (binding?.kind === "live") document.dispatchEvent(new CustomEvent("mcp-live-check"));
-        if (!$("split-workspace").hidden && $("tab-chat").classList.contains("active")) $("chat-input").focus();
+        if (!$("split-workspace").hidden && $("tab-chat").classList.contains("active")) $("chat-input").focus({ preventScroll: true });
       }
     }
   }
+
+  // Stopping gives the question back, so it can be changed and sent again.
+  $("btn-stop").addEventListener("click", () => {
+    if (!activeStream) return;
+    activeStream.abort();
+    activeStream = null;
+    shell.setBusy(false);
+    const row = $("chat-messages").querySelector(".exchange:last-child");
+    if (!$("chat-input").value) $("chat-input").value = row.querySelector(".question").textContent;
+    row.remove();
+    if (!turns.length) $("chat-messages").innerHTML = welcomeHtml();
+    $("logs-trace-info").textContent = "Đã dừng theo yêu cầu.";
+    updateComposer();
+    updateView();
+    $("chat-input").focus();
+  });
 
   const feedback = window.createFeedback({
     $, toast: showToast, getPersona: () => currentPersona,
@@ -1263,6 +1411,7 @@
     const local = !SESSION_API_KEY;
     if (!local && pendingKey) {
       showToast("Bấm Dùng khóa để đổi khóa hoặc xóa nội dung khóa đang nhập.");
+      shell.openSettings();
       $("api-key-input").focus();
       return;
     }
@@ -1277,6 +1426,24 @@
     e.preventDefault();
     submitQuestion();
   });
+  $("chat-input").addEventListener("input", updateComposer);
+  $("chat-input").addEventListener("keydown", (e) => {
+    // Vietnamese input methods use Enter to finish a word.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      submitQuestion();
+    } else if (e.key === "Tab" && !e.shiftKey && !e.target.value && suggestion) {
+      e.preventDefault();
+      fillSuggestion();
+    }
+  });
+  function fillSuggestion() {
+    $("chat-input").value = suggestion;
+    $("chat-input").focus();
+    updateComposer();
+  }
+  $("btn-fill").addEventListener("click", fillSuggestion);
+  $("btn-samples").addEventListener("click", () => $("samples-dialog").showModal());
 
   // =========================================================================
   // TAB 2: DATABASE EXPLORER (CLICKHOUSE ai_core / ai_mcp / POSTGRES OLTP)
@@ -1508,12 +1675,19 @@
       document.dispatchEvent(new CustomEvent("mcp-persona-ready"));
       renderPersonaBanner();
       renderToolsAndBizDefs();
+      loadHistory();
       if (location.hash === "#rls" && schema?.kind !== "live") {
+        if (!shell.debug) shell.setDebug(true, false);
         document.querySelector('[data-tab="tools"]').click();
         $("rls-example").click();
       }
     } catch (err) {
       $("engine-status-text").textContent = "Không tải được dữ liệu MCP · " + err.message;
+      $("profile-name").textContent = "Chưa kết nối";
+      const failure = "Không kết nối được máy chủ dữ liệu. Tải lại trang để thử lại.";
+      shell.warn(failure);
+      const intro = document.querySelector(".introText");
+      if (intro) intro.textContent = failure;
       $("persona-summary").textContent = "Vui lòng kiểm tra kết nối máy chủ ClickHouse rồi tải lại trang.";
     }
   }
