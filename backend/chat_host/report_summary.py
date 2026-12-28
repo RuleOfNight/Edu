@@ -3,6 +3,7 @@ import json
 import re
 
 from .report_tables import displayable
+from .verify import REVIEW, WARNING
 
 FINISH = {
     'name': 'finish',
@@ -36,8 +37,18 @@ def finish_turn(calls, steps, usage, *, last=False, truncated=False):
                 and isinstance(ids, list) and len(ids) <= len(steps)
                 and all(type(i) is int and 1 <= i <= len(steps) and displayable(steps[i-1]) for i in ids)
                 and len(set(ids)) == len(ids)):
+            answer = answer.strip()
+            review = REVIEW.get()
+            fault = review.check(answer) if review else None
+            if fault and not usage.get('finish_retry'):
+                review.fault, review.draft = fault, answer
+                usage['finish_retry'] = True
+                return False
+            if fault:
+                usage['unchecked_figure'] = True
+                answer += WARNING
             usage['result_ids'] = ids
-            return answer.strip(), steps, usage
+            return answer, steps, usage
     if usage.get('finish_retry'):
         usage['finish_failed'] = True
         return 'AI chưa hoàn tất phần trả lời và chọn bảng. Vui lòng thử lại.', steps, usage
@@ -56,5 +67,8 @@ def final_spec(tools, steps):
     assert spec['name'] == 'finish'
     ids = [i for i, step in enumerate(steps, 1) if displayable(step)]
     description = f"{FINISH['description']} Valid result_id values: {ids}. Use each at most once. No Markdown grids."
+    review = REVIEW.get()
+    if review:
+        description += review.note()
     updated = dict(spec, description=description)
     return [dict(tool, function=updated) if 'function' in tool else updated]

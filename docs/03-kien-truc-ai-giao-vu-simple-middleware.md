@@ -121,6 +121,19 @@ $result.structured.tables.subject_scores.columns.term_avg
 
 Cột `term_avg` có kiểu `Nullable(Float32)` và chứa điểm trung bình môn học kỳ. Để xem công thức đếm học sinh, đổi `arguments` thành `@{ definitions = @('distinct_students') }` rồi đọc `$result.structured.definitions.distinct_students.sql_rule`. Khi chỉ hỏi mô tả cột, hệ thống không gửi kèm mọi công thức nghiệp vụ.
 
+### Hệ thống tránh số liệu sai như thế nào?
+
+- **Lọc kỳ, năm, cơ sở:** chỉ điều kiện nối bằng `AND` mới được dùng để giảm dữ liệu cần đọc. Câu `WHERE term_id = 1 OR ck < 5` vẫn đọc cả hai kỳ. Xem [pruning.py](../backend/mcp_middleware/pruning.py).
+- **Phép nối:** trước khi tính tổng hoặc trung bình, hệ thống nối thử và từ chối nếu dòng được cộng bị lặp. Cách này áp dụng cho cả CTE, truy vấn con và nhiều bảng. Xem [join_checks.py](../backend/mcp_middleware/join_checks.py).
+- **Hàm SQL:** chỉ nhận hàm có trong [sql_functions.py](../backend/mcp_middleware/sql_functions.py). Cần hàm mới thì thêm vào danh sách đó.
+- **Đối chiếu số:** các con số trong câu trả lời được so với kết quả đã tra. Có số lạ thì AI phải sửa một lần, vẫn chưa khớp thì câu trả lời kèm lưu ý. Bước này không biết AI có hiểu đúng câu hỏi hay không. Xem [verify.py](../backend/chat_host/verify.py).
+
+### Tên học sinh khi gửi cho AI
+
+Trong khung chat, tên trong cột `student_name` được thay bằng mã `TEN1`, `TEN2` trước khi gửi cho AI, rồi đổi lại khi hiển thị. Mã giữ nguyên trong cả cuộc trò chuyện. Xem [privacy.py](../backend/chat_host/privacy.py).
+
+Vẫn còn hai trường hợp tên có thể tới AI: người dùng tự gõ một tên chưa từng xuất hiện trong kết quả, và nhận xét của giáo viên chỉ ghi tên gọi, ví dụ “em An”. Ứng dụng ngoài kết nối thẳng vào `/mcp` vẫn nhận tên thật.
+
 ## 5. Khi nối với hệ thống thật của trường
 
 Demo cho phép chọn vai trò và mở trình kiểm tra dữ liệu bằng quyền quản trị. Khi triển khai cần tách công cụ quản trị, dùng xác thực thật và cấp tài khoản truy vấn phù hợp. Tạo sẵn tài khoản theo tổ hợp cơ sở chỉ phù hợp với demo nhỏ.

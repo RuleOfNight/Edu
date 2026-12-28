@@ -41,7 +41,9 @@ from backend.mcp_middleware.registry import (
 from backend.mcp_middleware.server import tools_for_tables
 from .context_budget import catalog, history_window, compact_directory, source_access
 from . import knowledge, progress
+from .privacy import GUIDANCE as NAME_GUIDANCE, Names
 from .report_summary import FINISH
+from .verify import REVIEW, Review
 from .providers import run_model, _safe_emit, _mask_secret
 from .report_tables import display_tables, displayable, preview_payload
 
@@ -584,6 +586,7 @@ async def handle_chat_request(
     )
 
     history, session_ctx = load_session_state(session_id, persona.username)
+    past = history
 
     req_wire_headers = {
         "Content-Type": "application/json",
@@ -791,7 +794,25 @@ async def handle_chat_request(
 
     capture = _ModelTrace(any(h.get('meta', {}).get('used_documents') for h in history))
 
+    # The model works with codes. Names learned earlier in this conversation keep their code.
+    usable = bool(history) and session_ctx.get("scope_fingerprint") == loaded_scope.scope_fingerprint
+    names = Names(next((h['meta']['names'] for h in reversed(past) if h.get('meta', {}).get('names')), ())
+                  if usable else ())
+    if has_school_context(allowed_vtables):
+        scope_note += '\n' + NAME_GUIDANCE
+    review = Review()
+    model_history = [dict(h, content=names.mask(h['content'])) for h in history]
+    for text in (scope_note, message, *(h['content'] for h in model_history)):
+        review.sources.add(names.mask(text))
+
+    def compact(step, **kwargs):
+        names.learn(step['llm_text'])
+        text = names.mask(_compact_tool_result_for_llm(step, **kwargs))
+        review.sources.result(text)
+        return text
+
     async def invoke(name, arguments, number):
+        arguments = names.reveal(arguments)
         if name == 'search_documents':
             if revision is None:
                 raise HTTPException(403, 'Không có quyền tra tài liệu trong phiên này.')
@@ -808,18 +829,22 @@ async def handle_chat_request(
 
     async def model_event(kind, data):
         if not capture.private and data.get('status') not in ('ERROR', 'error', 'FAILED'):
-            await _safe_emit(emit, kind, data)
+            await _safe_emit(emit, kind, names.reveal(data))
 
+    turn = REVIEW.set(review)
     try:
         answer, tool_steps, usage = await run_model(
-            provider=provider, invoke=invoke, compact=_compact_tool_result_for_llm,
+            provider=provider, invoke=invoke, compact=compact,
             packet_store=capture, trace_id=trace_id, system_prompt=active_system_prompt,
-            scope_note=scope_note, tool_specs=tool_specs, history=history, message=message,
+            scope_note=scope_note, tool_specs=tool_specs, history=model_history, message=names.mask(message),
             api_key=api_key, model_name=model_name, base_url=base_url, emit=model_event,
         )
         knowledge.check_answer(answer, tool_steps, usage, api_key)
     except Exception:
         raise HTTPException(502, knowledge.PROVIDER_ERROR) from None
+    finally:
+        REVIEW.reset(turn)
+    answer = names.reveal(answer)
     selected = usage.pop('result_ids', [])
     if revision is not None and not await docs.unchanged(revision, tool_steps):
         answer, tool_steps, selected = knowledge.CHANGED, [], []
@@ -834,7 +859,7 @@ async def handle_chat_request(
         user_message=message,
         assistant_message=answer,
         trace_id=trace_id,
-        assistant_meta={**next_ctx, "tool_count": len(tool_steps), "used_documents": capture.private,
+        assistant_meta={**next_ctx, "tool_count": len(tool_steps), "used_documents": capture.private, "names": names.known,
                         "result_ids": selected, "has_table": primary_table is not None,
                         "previews": [{'id': s['step'], 'visible': s['preview_count'],
                                       'available': len(s['structured']['rows'])}
