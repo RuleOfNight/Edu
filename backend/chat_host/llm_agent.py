@@ -42,7 +42,9 @@ from backend.mcp_middleware.server import tools_for_tables
 from .context_budget import catalog, history_window, compact_directory, source_access
 from . import knowledge, progress
 from .privacy import GUIDANCE as NAME_GUIDANCE, Names
-from .report_summary import FINISH
+from backend.mcp_middleware.definitions import guidance as formulas
+from .report_summary import ASKED, ASKING, ASKING_FINISH, FINISH
+from .source_line import source_line
 from .verify import REVIEW, Review
 from .providers import run_model, _safe_emit, _mask_secret
 from .report_tables import display_tables, displayable, preview_payload
@@ -725,12 +727,15 @@ async def handle_chat_request(
     revision = await docs.revision() if docs else None
     if (docs and revision is None) or session_ctx.get('document_revision') != revision:
         history = []
-    tool_specs = [*tools_for_tables(allowed_vtables, documents_enabled=revision is not None), FINISH]
+    # Two questions back in a row would leave the user without an answer.
+    may_ask = not (history and history[-1]['meta'].get('choices'))
+    tool_specs = [*tools_for_tables(allowed_vtables, documents_enabled=revision is not None), ASKING_FINISH if may_ask else FINISH]
     scope_note = build_scope_note(loaded_scope, persona) if has_school_context(allowed_vtables) else ""
     if revision is not None:
         scope_note += '\n' + knowledge.GUIDANCE + ' Use search_knowledge_rag for academic regulations and minutes.'
     elif docs:
         scope_note += '\nInternal documents are currently unavailable. Disclose this if relevant.'
+    scope_note += '\n' + (ASKING if may_ask else ASKED)
     recent = next((h['content'] for h in reversed(history) if h['role']=='user'), '')
     history = history_window(history, message)
     matches = search_schema(allowed_vtables, message)
@@ -799,9 +804,10 @@ async def handle_chat_request(
     names = Names(next((h['meta']['names'] for h in reversed(past) if h.get('meta', {}).get('names')), ())
                   if usable else ())
     if has_school_context(allowed_vtables):
-        scope_note += '\n' + NAME_GUIDANCE
-    review = Review()
-    model_history = [dict(h, content=names.mask(h['content'])) for h in history]
+        scope_note += '\n' + NAME_GUIDANCE + formulas(allowed_vtables)
+    review = Review(may_ask)
+    model_history = [dict(h, content=names.mask('\n- '.join(
+        [h['content'], *h.get('meta', {}).get('choices', [])]))) for h in history]
     for text in (scope_note, message, *(h['content'] for h in model_history)):
         review.sources.add(names.mask(text))
 
@@ -845,9 +851,9 @@ async def handle_chat_request(
     finally:
         REVIEW.reset(turn)
     answer = names.reveal(answer)
-    selected = usage.pop('result_ids', [])
+    selected, choices = usage.pop('result_ids', []), names.reveal(usage.pop('choices', []))
     if revision is not None and not await docs.unchanged(revision, tool_steps):
-        answer, tool_steps, selected = knowledge.CHANGED, [], []
+        answer, tool_steps, selected, choices = knowledge.CHANGED, [], [], []
         usage['finish_failed'] = True
     ui_tables = display_tables(tool_steps, selected)
     rows_shown = sum(t['row_count'] for t in ui_tables)
@@ -860,6 +866,7 @@ async def handle_chat_request(
         assistant_message=answer,
         trace_id=trace_id,
         assistant_meta={**next_ctx, "tool_count": len(tool_steps), "used_documents": capture.private, "names": names.known,
+                        "choices": choices,
                         "result_ids": selected, "has_table": primary_table is not None,
                         "previews": [{'id': s['step'], 'visible': s['preview_count'],
                                       'available': len(s['structured']['rows'])}
@@ -899,6 +906,9 @@ async def handle_chat_request(
         "system_prompt_prefix_preview": active_system_prompt[:760] + "\n...",
         "history_turns_loaded": len(history),
         "answer": answer,
+        "choices": choices,
+        "source_line": None if choices else source_line(tool_steps),
+        "earlier_questions": [h['content'] for h in history if h['role'] == 'user'],
         **knowledge.evidence(tool_steps),
         "steps": tool_steps,
         "primary_table": primary_table,

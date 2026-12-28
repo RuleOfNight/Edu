@@ -17,6 +17,7 @@ _RAW_REG: dict[str, Any] = yaml.safe_load(REGISTRY_YAML_PATH.read_text(encoding=
 
 REGISTRY_VERSION: str = str(_RAW_REG.get("version", "1.0-v1-simplified"))
 BUSINESS_DEFINITIONS: dict[str, dict[str, Any]] = _RAW_REG.get("business_definitions", {})
+UNAVAILABLE_MEASURES: dict[str, dict[str, str]] = _RAW_REG.get("unavailable_measures", {})
 FORBIDDEN_HIDDEN_COLUMNS: set[str] = {
     str(c).lower() for c in _RAW_REG.get("forbidden_hidden_columns", [])
 }
@@ -54,6 +55,7 @@ for vt_name, vt_meta in raw_vtables.items():
         "term_scoped": term_scoped,
         "description": str(vt_meta.get("description", "")),
         "summary": str(vt_meta.get("summary", "")),
+        "title": str(vt_meta.get("title", "")),
         "aliases": vt_meta.get("aliases", []),
         "context": context,
         "columns": parent_cols,
@@ -223,6 +225,8 @@ def describe_data(allowed: list[str], requested: list[str], definitions: list[st
                 continue
             entry = {"label": spec.get("label", name), "tables": sorted(targets)}
             if definitions and "sql_rule" in spec:
-                entry["sql_rule"] = spec["sql_rule"]
+                entry.update(sql_rule=spec["sql_rule"], formula=spec["formula"], use=f"quy_uoc('{name}')")
+                if spec.get("per"):
+                    entry["group_or_filter_by"] = spec["per"]
             result["definitions"][name] = entry
     return result

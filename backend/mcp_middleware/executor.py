@@ -19,6 +19,7 @@ from backend.analytics_engine import AccessDeniedError, ClickHouseAllInEngine, e
 from backend.config import CLICKHOUSE_QUERY_RUNNER_USER, generate_spotlight_nonce
 from backend.mcp_middleware.auth_header import ImmutableExecutionScope, MiddlewareError
 from backend.mcp_middleware.registry import UNTRUSTED_TEXT_COLUMNS
+from backend.mcp_middleware.source_note import read_sources
 from backend.mcp_middleware.view_rewriter import RewriteResult
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -258,6 +259,7 @@ def execute_rewritten_query(
             "engine_mode": cached["engine_mode"],
             "db_user": cached["db_user"],
             "columns": cached["columns"],
+            "source_notes": cached["source_notes"],
             "rows": clean_ui_rows,
             "llm_rows": llm_rows,
             "row_count": len(clean_ui_rows),
@@ -322,7 +324,11 @@ def execute_rewritten_query(
     raw_rows = db_res["rows"][:MAX_UI_TABLE_ROWS]
     clean_ui_rows, dlp_alerts = apply_egress_pii_dlp(raw_rows)
 
+    source_notes = read_sources(
+        rewrite.source_probes, lambda sql: eng.execute_as_query_runner(sql, rewrite.bound_params, scope=scope))
+
     _QUERY_CACHE[cache_key] = {
+        "source_notes": source_notes,
         "columns": db_res["columns"],
         "clean_ui_rows": clean_ui_rows,
         "dlp_alerts": dlp_alerts,
@@ -355,6 +361,7 @@ def execute_rewritten_query(
         "engine_mode": db_res["engine_mode"],
         "db_user": db_res["db_user"],
         "columns": db_res["columns"],
+        "source_notes": source_notes,
         "rows": clean_ui_rows,
         "llm_rows": llm_rows,
         "row_count": len(clean_ui_rows),

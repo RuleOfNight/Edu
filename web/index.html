@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chat MCP · Dữ liệu và tài liệu</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%230d9488'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Ctext x='18' y='22' text-anchor='middle' fill='white' font-family='Arial' font-weight='800' font-size='11'%3EMCP%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261227db" />
-  <link rel="stylesheet" href="/static/live-schema.css?v=20261227db" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261228fb" />
+  <link rel="stylesheet" href="/static/live-schema.css?v=20261228fb" />
 </head>
 <body>
   <header class="topbar">
@@ -125,6 +125,7 @@
           <button type="button" class="tab-btn" data-tab="documents" aria-pressed="false">Tài liệu</button>
           <button type="button" class="tab-btn" data-tab="database" aria-pressed="false">Dữ liệu</button>
           <button type="button" class="tab-btn" data-tab="tools" aria-pressed="false">Công cụ MCP</button>
+          <button type="button" class="tab-btn" data-tab="reviews" aria-pressed="false">Câu báo sai</button>
         </div>
 
         <div class="persona-compact">
@@ -167,6 +168,15 @@
           <button type="submit" class="btn btn-primary btn-send" id="btn-send" disabled>Gửi</button>
         </form>
       </div>
+
+      <section class="tab-content" id="tab-reviews" aria-label="Câu trả lời bị báo sai">
+        <div class="review-pane">
+          <h2>Câu trả lời bị báo sai</h2>
+          <p class="muted-note">Nhập đáp án đúng để đưa câu hỏi vào bộ kiểm tra. Bộ này chạy lại mỗi khi đổi dữ liệu, mô tả hoặc mô hình.</p>
+          <div id="review-status" class="muted-note" role="status"></div>
+          <div id="review-list"></div>
+        </div>
+      </section>
 
       <section class="tab-content" id="tab-documents" aria-label="Tài liệu dùng chung">
         <div class="docs-head">
@@ -274,7 +284,7 @@
               <div>
                 <h3>📏 Quy ước nghiệp vụ (<code class="inline">business_definitions</code>)</h3>
                 <p>Đây là từ điển cách tính cho các cụm từ thường gặp. Ví dụ một em có 5 dòng điểm môn học vẫn chỉ tính là 1 học sinh. Các quy ước này không cấp quyền đọc dữ liệu.</p>
-                <p>AI tra công thức theo tên qua <code>describe_data</code> khi cần, rồi dùng công thức để viết SQL cho <code>query_data</code>. Máy chủ không tự chèn quy ước vào mọi truy vấn. Để kiểm tra một câu trả lời, xem SQL thực tế trong nhật ký.</p>
+                <p>AI chỉ viết <code>quy_uoc('tên')</code> trong SQL, máy chủ thay bằng công thức ở đây. Nhờ vậy cùng một chỉ số luôn tính một cách. Công thức đã dùng hiện dưới câu trả lời.</p>
                 <p>Danh sách bên dưới lấy từ cấu hình chung của demo. Khi chạy thử, máy chủ chỉ trả quy ước liên quan đến bảng bạn được phép xem.</p>
               </div>
             </div>
@@ -288,10 +298,11 @@
   </main>
 
   <div class="toast" id="toast" role="status">Đã sao chép!</div>
-  <script src="/static/mcp-guide.js?v=20261227db"></script>
-  <script src="/static/documents.js?v=20261227db"></script>
-  <script src="/static/live-database.js?v=20261227db"></script>
-  <script src="/static/main.js?v=20261227db"></script>
-  <script src="/static/live-schema.js?v=20261227db"></script>
+  <script src="/static/mcp-guide.js?v=20261228fb"></script>
+  <script src="/static/documents.js?v=20261228fb"></script>
+  <script src="/static/live-database.js?v=20261228fb"></script>
+  <script src="/static/feedback.js?v=20261228fb"></script>
+  <script src="/static/main.js?v=20261228fb"></script>
+  <script src="/static/live-schema.js?v=20261228fb"></script>
 </body>
 </html>

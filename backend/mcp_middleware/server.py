@@ -40,6 +40,7 @@ from backend.mcp_middleware.executor import (
     get_cache_stats,
     record_audit_event,
 )
+from backend.mcp_middleware.definitions import explain
 from backend.mcp_middleware.view_rewriter import intersect_and_rewrite_ast
 from backend.rag_embeddings import compute_semantic_embedding_64d, fold_vietnamese_ascii
 
@@ -945,6 +946,11 @@ async def mcp_jsonrpc_endpoint(request: Request) -> JSONResponse:
                     "injection_alerts": exec_res["injection_alerts"],
                     "dlp_alerts": exec_res["dlp_alerts"],
                     "branch_split": exec_res["branch_split"],
+                    "source": {
+                        "notes": exec_res["source_notes"],
+                        "formulas": explain(fw.definitions_used),
+                        "updated_at": engine.last_sync_at,
+                    },
                 }
                 if show_debug_sql:
                     ui_structured_payload["compiled_sql_clickhouse"] = rw.compiled_sql_clickhouse

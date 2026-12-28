@@ -179,7 +179,8 @@ def problem(text, sources):
 class Review:
     """Checks one turn. The first faulty answer is sent back, the second gets a warning."""
 
-    def __init__(self):
+    def __init__(self, may_ask=False):
+        self.may_ask = may_ask
         self.sources = Sources()
         self.fault = self.draft = None
 

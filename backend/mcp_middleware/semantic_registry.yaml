@@ -13,38 +13,77 @@ version: "1.2-schema-search"
 organization: "Hệ thống Giáo dục Liên cấp Sao Khuê (Sao Khuê Edu Group)"
 
 business_definitions:
+  # One place for each formula. In SQL the model writes quy_uoc('name') and the server puts
+  # sql_rule in. `formula` is what the reader sees. `per` lists columns a measure must keep apart.
+  # `provisional: true` marks a threshold the school has not confirmed yet.
   distinct_students:
     tables: [subject_scores, student_all_subjects, program_rubrics, weekly_remarks, homeroom_eval]
-    label: "Số học sinh phân biệt trong phạm vi thống kê"
+    label: "Số học sinh"
+    formula: "Mỗi học sinh chỉ đếm một lần dù có nhiều dòng điểm."
     sql_rule: "uniqExact(student_id)"
   hoc_sinh_yeu_nguy_co:
     tables: [subject_scores, student_all_subjects]
-    label: "Học sinh yếu / nguy cơ"
-    sql_rule: "(is_numeric=1 AND (ck<5.0 OR term_avg<5.0)) OR achievement_level='C' OR pass_fail_grade='CD'."
+    label: "Học sinh yếu, nguy cơ"
+    formula: "Có ít nhất một môn điểm cuối kỳ hoặc trung bình môn dưới 5, hoặc mức C, hoặc Chưa đạt."
+    provisional: true
+    sql_rule: "(is_numeric=1 AND (ck<5.0 OR term_avg<5.0)) OR achievement_level='C' OR pass_fail_grade='CD'"
   hoc_sinh_gioi_cao:
     tables: [subject_scores, student_all_subjects]
-    label: "Học sinh giỏi / điểm cao"
-    sql_rule: "(is_numeric=1 AND (term_avg>=8.0 OR ck>=8.0)) OR achievement_level='T'."
+    label: "Điểm giỏi"
+    formula: "Trung bình môn hoặc điểm cuối kỳ từ 8 trở lên, hoặc mức T. Xét theo từng môn."
+    provisional: true
+    sql_rule: "(is_numeric=1 AND (term_avg>=8.0 OR ck>=8.0)) OR achievement_level='T'"
   tut_diem_manh:
     tables: [subject_scores, student_all_subjects]
-    label: "Tụt điểm mạnh GK → CK"
-    sql_rule: "is_numeric=1 AND gk IS NOT NULL AND ck IS NOT NULL AND (gk-ck)>=1.5."
+    label: "Tụt điểm mạnh"
+    formula: "Điểm cuối kỳ thấp hơn giữa kỳ từ 1,5 điểm trở lên."
+    provisional: true
+    sql_rule: "is_numeric=1 AND gk IS NOT NULL AND ck IS NOT NULL AND (gk-ck)>=1.5"
   tien_bo_ro_ret:
     tables: [subject_scores, student_all_subjects]
-    label: "Tiến bộ rõ rệt GK → CK"
-    sql_rule: "is_numeric=1 AND gk IS NOT NULL AND ck IS NOT NULL AND (ck-gk)>=1.5."
+    label: "Tiến bộ rõ rệt"
+    formula: "Điểm cuối kỳ cao hơn giữa kỳ từ 1,5 điểm trở lên."
+    provisional: true
+    sql_rule: "is_numeric=1 AND gk IS NOT NULL AND ck IS NOT NULL AND (ck-gk)>=1.5"
   thieu_diem_tx:
     tables: [subject_scores, student_all_subjects]
     label: "Thiếu điểm thường xuyên"
-    sql_rule: "is_missing_tx=1 (tx_count < required_tx_count)."
+    formula: "Số điểm thường xuyên đã nhập ít hơn số cột bắt buộc của môn."
+    sql_rule: "is_missing_tx=1"
+  diem_trung_binh_hoc_sinh:
+    tables: [student_all_subjects]
+    label: "Điểm trung bình của học sinh"
+    formula: "Trung bình cộng điểm trung bình các môn chấm điểm trong một học kỳ, mỗi môn hệ số 1."
+    provisional: true
+    per: [student_id, term_id]
+    sql_rule: "round(avgIf(term_avg, is_numeric=1), 2)"
   lop_yeu_nhat_xep_hang:
     tables: [hierarchy_rollup]
-    label: "Xếp hạng lớp (có trọng số)"
-    sql_rule: "Weighted avg: round(sum(sum_ck)/nullIf(sum(cnt_ck),0),2) + % ck<5.0."
+    label: "Điểm cuối kỳ trung bình"
+    formula: "Tổng điểm cuối kỳ chia cho số bài có điểm, trong một học kỳ. Lớp đông có trọng số lớn hơn."
+    per: [term_id]
+    sql_rule: "round(sum(sum_ck)/nullIf(sum(cnt_ck),0),2)"
+  ti_le_ck_duoi_5:
+    tables: [hierarchy_rollup]
+    label: "Tỷ lệ bài cuối kỳ dưới 5"
+    formula: "Số bài cuối kỳ dưới 5 chia cho số bài có điểm, trong một học kỳ, tính bằng phần trăm."
+    per: [term_id]
+    sql_rule: "round(100*sum(cnt_ck_lt_5)/nullIf(sum(cnt_ck),0),1)"
   trung_nhan_xet:
     tables: [subject_scores, student_all_subjects]
-    label: "Trùng nhận xét > 60%"
-    sql_rule: "countIf(has_final_feedback=1)>=5 AND (countIf(has_final_feedback=1)-uniqExactIf(feedback_final_hash,has_final_feedback=1))/nullIf(countIf(has_final_feedback=1),0)>0.6."
+    label: "Trùng nhận xét"
+    formula: "Có từ 5 nhận xét cuối kỳ và trên 60% là chép lại nhận xét đã có."
+    provisional: true
+    sql_rule: "countIf(has_final_feedback=1)>=5 AND (countIf(has_final_feedback=1)-uniqExactIf(feedback_final_hash,has_final_feedback=1))/nullIf(countIf(has_final_feedback=1),0)>0.6"
+
+# Asked for often, but the source has no such data. The assistant says so instead of estimating.
+unavailable_measures:
+  chuyen_can:
+    label: "chuyên cần (điểm danh, nghỉ học, đi muộn)"
+    reason: "Nguồn hiện có không lưu điểm danh. Cần thêm bảng điểm danh rồi mới chốt công thức."
+  hoc_phi:
+    label: "học phí, công nợ"
+    reason: "Nguồn hiện có không lưu học phí."
 
 forbidden_hidden_columns:
   - password_hash
@@ -66,6 +105,7 @@ forbidden_hidden_columns:
 virtual_tables:
   subject_scores:
     context: school
+    title: "Điểm môn học"
     summary: "Per subject and person, period and year. Missing grades can have placeholder rows."
     clickhouse_view: "ai_mcp.v_subject_scores"
     domains: ["diem_mon_th", "diem_mon_thcs_thpt", "diem_hs_kqht"]
@@ -117,6 +157,7 @@ virtual_tables:
 
   student_all_subjects:
     context: school
+    title: "Bảng điểm các môn"
     summary: "Transcript by person, subject and period, within authorized groups."
     clickhouse_view: "ai_mcp.v_student_all_subjects"
     domains: ["diem_hs_kqht"]
@@ -126,6 +167,7 @@ virtual_tables:
 
   program_rubrics:
     context: school
+    title: "Đánh giá năng lực theo hệ"
     summary: "Program competency ratings."
     clickhouse_view: "ai_mcp.v_program_rubrics"
     domains: ["rubric_he_daotao"]
@@ -153,6 +195,7 @@ virtual_tables:
 
   score_progress:
     context: school
+    title: "Tiến độ nhập điểm"
     summary: "Entry progress and locks."
     clickhouse_view: "ai_mcp.v_score_progress"
     domains: ["tien_do_khoa_diem"]
@@ -184,6 +227,7 @@ virtual_tables:
 
   weekly_remarks:
     context: school
+    title: "Nhận xét tuần"
     summary: "Weekly observations."
     clickhouse_view: "ai_mcp.v_weekly_remarks"
     domains: ["nhanxet_tuan"]
@@ -207,6 +251,7 @@ virtual_tables:
 
   homeroom_eval:
     context: school
+    title: "Đánh giá của chủ nhiệm"
     summary: "Period conduct and academic ratings."
     clickhouse_view: "ai_mcp.v_homeroom_eval"
     domains: ["nhanxet_gvcn_th", "nhanxet_gvcn_thcs_thpt"]
@@ -231,6 +276,7 @@ virtual_tables:
 
   hierarchy_rollup:
     context: school
+    title: "Điểm tổng hợp theo lớp"
     summary: "Aggregates with sums and counts for weighted rollups."
     clickhouse_view: "ai_mcp.v_hierarchy_rollup"
     domains: ["__any__"]
@@ -268,6 +314,7 @@ virtual_tables:
 
   org_hierarchy:
     context: school
+    title: "Danh sách lớp và sĩ số"
     summary: "Organization tree and headcount."
     clickhouse_view: "ai_mcp.v_org_hierarchy"
     domains: ["__any__"]

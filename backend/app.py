@@ -41,6 +41,7 @@ from backend.config import (
     mint_app_jwt,
     verify_app_jwt,
 )
+from backend.feedback import router as feedback_router
 from backend.data_explorer import (
     inspect_ai_mcp_for_persona,
     inspect_postgres_table,
@@ -110,6 +111,7 @@ app.add_middleware(
 app.include_router(mcp_router)
 app.include_router(live_schema_router)
 app.include_router(document_router)
+app.include_router(feedback_router)
 
 
 class ChatRequest(BaseModel):

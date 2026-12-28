@@ -20,6 +20,7 @@ import sqlglot
 from sqlglot import exp
 
 from backend.mcp_middleware.auth_header import MiddlewareError
+from backend.mcp_middleware.definitions import expand
 from backend.mcp_middleware.name_rules import check_names
 from backend.mcp_middleware.registry import (
     ALLOWED_COLUMNS_BY_VTABLE,
@@ -67,6 +68,7 @@ class FirewallResult:
     virtual_tables_used: list[str]
     limit_applied: int
     limit_clamped: bool
+    definitions_used: list[str] = field(default_factory=list)
     checks_passed: list[dict[str, str]] = field(default_factory=list)
     ast_node_types: list[str] = field(default_factory=list)
     duration_ms: float = 0.0
@@ -79,6 +81,7 @@ class FirewallResult:
             "virtual_tables_used": self.virtual_tables_used,
             "limit_applied": self.limit_applied,
             "limit_clamped": self.limit_clamped,
+            "definitions_used": self.definitions_used,
             "checks_passed": self.checks_passed,
             "ast_node_types": self.ast_node_types[:30],
             "duration_ms": self.duration_ms,
@@ -221,6 +224,9 @@ def parse_and_validate_sql(raw_sql: str, *, allowed_tables: list[str] | None = N
                 details={"rule": "NO_DDL_DML", "node": type(node).__name__},
             )
     checks.append({"rule": "READ_ONLY_SELECT_AST", "status": "PASS", "detail": "0 nút DDL/DML/Admin"})
+
+    # Shared formulas go in before the remaining checks, so those cover them too.
+    definitions_used = expand(ast)
 
     # Check 4: SELECT SETTINGS / INTO / FORMAT
     for sel in ast.find_all(exp.Select):
@@ -486,6 +492,7 @@ def parse_and_validate_sql(raw_sql: str, *, allowed_tables: list[str] | None = N
         virtual_tables_used=virtual_tables_used,
         limit_applied=limit_applied,
         limit_clamped=limit_clamped,
+        definitions_used=definitions_used,
         checks_passed=checks,
         ast_node_types=node_types,
         duration_ms=duration_ms,
