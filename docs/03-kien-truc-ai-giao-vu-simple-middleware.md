@@ -140,6 +140,12 @@ Dòng có `provisional: true` là ngưỡng tạm, nhà trường chưa chốt. 
 - **Nguồn số liệu:** dòng dưới câu trả lời do máy chủ đọc từ đúng các dòng mà truy vấn đã dùng, AI không viết dòng này. Mỗi truy vấn vì thế tốn thêm một lượt đếm cho mỗi bảng. Xem [source_note.py](../backend/mcp_middleware/source_note.py).
 - **Báo sai:** người dùng bấm **Báo sai** trong vòng 2 giờ. Hiệu trưởng hoặc giám đốc mở tab **Câu báo sai**, nhập đáp án đúng rồi đưa vào bộ kiểm tra. Câu bị báo nằm trong `data/feedback.sqlite`, không lên Git. Bản demo cho tự chọn vai trò, nên quyền duyệt này chưa phải đăng nhập thật.
 
+### Giao diện và nút Debug
+
+- **Tắt Debug (mặc định):** chỉ còn chat, lịch sử, tài liệu và dòng nguồn số liệu. Hiệu trưởng và giám đốc có thêm tab **Câu báo sai**. Máy chủ không gửi nhật ký truy vấn xuống trình duyệt.
+- **Bật Debug:** hiện nhật ký truy vấn, các bước xử lý, tên công cụ, token, mã trace và các trang Dữ liệu, Công cụ MCP, Schema, Mô phỏng. Nhật ký chỉ có từ câu hỏi sau khi bật. Mở thẳng `#schema` hoặc `#mo-phong` thì Debug tự bật cho lần đó.
+- **Lịch sử chat** nằm trong trình duyệt (IndexedDB), tách theo vai trò. Xóa một cuộc trò chuyện thì xóa luôn bản trên máy chủ. Chat với DB hoặc schema ngoài không được lưu. API key không bao giờ được lưu.
+
 ### Bộ câu hỏi kiểm tra
 
 Các câu hỏi nằm trong [cases.yaml](../backend/evaluation/cases.yaml). Đáp án được tính lại từ bảng gốc ở mỗi lần chạy, nên đổi dữ liệu không phải sửa đáp án. Chạy lại sau mỗi lần đổi view, mô tả hoặc mô hình.

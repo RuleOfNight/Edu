@@ -94,9 +94,9 @@ window.createFeedback = ({ $, getPersona, send, toast }) => {
     const parts = [
       data.choices?.length ? choiceButtons(data.choices) : null,
       sourceBox(data.source_line),
-      data.answer_id && !data.usage?.finish_failed ? reportBox(data.answer_id) : null,
     ];
     slot.replaceChildren(...parts.filter(Boolean));
+    if (data.answer_id && !data.usage?.finish_failed) row.querySelector(".answerActions").append(reportBox(data.answer_id));
   }
 
   function card(item) {

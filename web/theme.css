@@ -1,0 +1,223 @@
+/* Shared colors. Each scene below adjusts them for its own sky. */
+[data-theme] {
+  --display: "Big Shoulders Variable", "Be Vietnam Pro", sans-serif;
+  font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f7fa;
+  --surface: #ffffff;
+  --raised: #eaf0f5;
+  --tint: #d9e7f4;
+  --ink: #0d2036;
+  --soft: #2b4059;
+  --muted: #4b6079;
+  --line: #cfdae5;
+  --accent: #14508c;
+  --accent-strong: #0d3b6a;
+  --on-accent: #ffffff;
+  --low: #b23327;
+  --shade: #0d203673;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1422;
+  --surface: #132032;
+  --raised: #1d2d43;
+  --tint: #1f3a5a;
+  --ink: #eef4fb;
+  --soft: #cbd7e5;
+  --muted: #9db0c6;
+  --line: #2b3f58;
+  --accent: #ffd27a;
+  --accent-strong: #ffe0a3;
+  --on-accent: #2a1c02;
+  --low: #ff9f92;
+  --shade: #03070ec7;
+}
+/* Sidebar: a dark wing beside the stage, except in the pale aurora. */
+[data-scene] {
+  --rail: linear-gradient(180deg, #08203af5, #0a2947f0 58%, #0c3052db);
+  --rail-ink: #f3f8fd;
+  --rail-soft: #c9d9e8;
+  --rail-muted: #9fb8cf;
+  --rail-line: #ffffff21;
+  --rail-hover: #ffffff14;
+  --rail-active: #ffffff24;
+  --rail-action: #ffc65c;
+  --rail-on-action: #2d1d00;
+}
+[data-scene="night"] {
+  --rail: linear-gradient(180deg, #060d18f5, #081322e8 60%, #0a192bc7);
+  --rail-action: #ffd27a;
+}
+[data-scene="aurora"] {
+  --bg: #080a16;
+  --surface: #15182c;
+  --raised: #20243f;
+  --tint: #2a2b57;
+  --ink: #f4f5ff;
+  --soft: #ced3ee;
+  --muted: #a5accd;
+  --line: #343a5c;
+  --accent: #a9b4ff;
+  --accent-strong: #c6ceff;
+  --on-accent: #12143a;
+  --rail: linear-gradient(180deg, #090b1af2, #0f1230e0 60%, #171642c4);
+  --rail-soft: #ccd1ee;
+  --rail-muted: #a0a7cb;
+  --rail-action: linear-gradient(115deg, #8ff0dd, #a9b4ff 55%, #e3a4f5);
+  --rail-on-action: #10122f;
+}
+[data-scene="dawn"] {
+  --bg: #fafbff;
+  --surface: #ffffff;
+  --raised: #eff0fb;
+  --tint: #e4e4fb;
+  --ink: #1d2142;
+  --soft: #3b4068;
+  --muted: #595f88;
+  --line: #d9dbf0;
+  --accent: #4a45b8;
+  --accent-strong: #38349a;
+  --rail: linear-gradient(180deg, #ffffffd9, #f6f4ffc2 60%, #f1eeffa6);
+  --rail-ink: #1d2142;
+  --rail-soft: #3b4068;
+  --rail-muted: #595f88;
+  --rail-line: #3a3a8a21;
+  --rail-hover: #4a45b812;
+  --rail-active: #4a45b821;
+  --rail-action: linear-gradient(115deg, #3565c4, #5a4fd0 55%, #9a45b8);
+  --rail-on-action: #ffffff;
+}
+
+/* "Tối giản": warm paper, one serif voice, no scenery. */
+[data-scene="paper"] {
+  --column: 700px;
+  --serif: "Newsreader Variable", Georgia, serif;
+  --bg: #faf9f5;
+  --surface: #ffffff;
+  --raised: #f1efe7;
+  --tint: #f0ede4;
+  --ink: #24231f;
+  --soft: #45433c;
+  --muted: #6d6a60;
+  --line: #e3dfd3;
+  --accent: #b1502f;
+  --accent-strong: #933f22;
+  --shade: #24231f59;
+  --rail: #f5f3ec;
+  --rail-ink: #24231f;
+  --rail-soft: #45433c;
+  --rail-muted: #6d6a60;
+  --rail-line: #e3dfd3;
+  --rail-hover: #ebe8de;
+  --rail-active: #e6e2d6;
+  --rail-action: transparent;
+  --rail-on-action: #24231f;
+}
+/* Sidebar */
+[data-scene="paper"] .chatRail {
+  box-shadow: none;
+  backdrop-filter: none;
+  border-right: 1px solid var(--rail-line);
+}
+[data-scene="paper"] .wordmark {
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+[data-scene="paper"] .chatRail .createThread {
+  padding: 9px 8px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+[data-scene="paper"] .chatRail .createThread:hover:enabled {
+  background: var(--rail-hover);
+  filter: none;
+}
+[data-scene="paper"] .createThread svg {
+  color: var(--accent);
+}
+[data-scene="paper"] .threadSearch {
+  margin-top: 0;
+  border-color: transparent;
+}
+[data-scene="paper"] .threadSearch:focus-within {
+  border-color: var(--rail-line);
+}
+[data-scene="paper"] .selected .threadTitle span {
+  font-weight: 500;
+}
+[data-scene="paper"] .profileAvatar {
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+}
+[data-scene="paper"] .cinemaHeader button {
+  border-color: transparent;
+}
+/* Start screen: a question, a place to type, then three ways in. */
+[data-scene="paper"] .intro h1 {
+  margin: 0;
+  text-align: center;
+  font-family: var(--serif);
+  font-size: clamp(32px, 3.6vw, 44px);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+[data-scene="paper"] .composerBox {
+  padding: 16px 14px 12px 18px;
+  border-radius: 20px;
+  box-shadow: 0 4px 22px #3d35200d;
+}
+[data-scene="paper"] .composerBox:focus-within {
+  border-color: #c9c3b2;
+  box-shadow: 0 4px 26px #3d35201a;
+}
+[data-scene="paper"] .composer {
+  padding: 0;
+}
+[data-scene="paper"] .allSamples {
+  border-color: transparent;
+  margin-left: -10px;
+}
+[data-scene="paper"] .primary {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+[data-scene="paper"] .suggestions {
+  display: block;
+  margin-top: 22px;
+}
+/* Messages */
+[data-scene="paper"] .question {
+  border-radius: 16px;
+  margin-bottom: 24px;
+}
+[data-scene="paper"] .reply > strong {
+  position: absolute;
+  opacity: 0;
+}
+[data-scene="paper"] .answerText {
+  font-family: var(--serif);
+  font-size: 18.5px;
+  line-height: 1.6;
+}
+[data-scene="paper"] .exchange + .exchange {
+  margin-top: 40px;
+}
+[data-scene="paper"] .chatTable {
+  border-radius: 12px;
+}
+[data-scene="paper"] .chatTable th {
+  background: none;
+}
+[data-scene="paper"] .disclaimer {
+  justify-content: center;
+}
