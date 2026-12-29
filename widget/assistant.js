@@ -9,11 +9,15 @@
     const endpoint = new URL(opts.endpoint || '/api/assistant/chat', location.href)
     if (endpoint.origin !== location.origin) throw Error('Use a same-origin host route')
     const title = String(opts.title || 'Trợ lý').slice(0, 60)
-    const bold = opts.theme === 'bold'
-    const color = /^#[a-f0-9]{6}$/i.test(opts.color) ? opts.color : bold ? '#ffd932' : '#14508c'
+    const brand = /^#[a-f0-9]{6}$/i.test(opts.color) ? opts.color : ''
     // Dark text on light brand colors, white on dark ones.
-    const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
-    const onColor = r * .299 + g * .587 + b * .114 > 150 ? '#1b1c22' : '#ffffff'
+    const onto = hex => {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+      return r * .299 + g * .587 + b * .114 > 150 ? '#1b1c22' : '#ffffff'
+    }
+    // Color of the button and of the frame before the chat has loaded. The chat has its own style for each name.
+    const looks = {'':[brand || '#14508c','#fff'],bold:[brand || '#ffd932','#f6f7f1'],paper:['#24231f','#faf9f5'],
+      day:['#14508c','#f3f7fa'],night:['#0b1422','#0b1422']}
     const side = opts.position === 'bottom-left' ? 'left' : 'right'
     const storageKey = 'assistant:v1:' + endpoint.pathname
     let session
@@ -21,6 +25,13 @@
       session = sessionStorage.getItem(storageKey) || uid()
       sessionStorage.setItem(storageKey, session)
     } catch { session = uid() }
+    // The reader's own choice wins over the one of the page, but only where the page offers a choice.
+    const themeKey = storageKey + ':theme'
+    let theme = Object.hasOwn(looks,opts.theme || '') ? opts.theme || '' : ''
+    if (opts.themes === true) try {
+      const saved = localStorage.getItem(themeKey)
+      if (saved && Object.hasOwn(looks,saved)) theme = saved
+    } catch {}
     // Chats this browser has had. Only the list lives here, the server keeps the words and checks the reader.
     const listKey = storageKey + ':threads'
     let reader
@@ -41,8 +52,16 @@
     const launcher = document.createElement('button')
     launcher.type = 'button'
     launcher.setAttribute('aria-expanded', 'false')
-    launcher.style.cssText = `all:initial;box-sizing:border-box;position:fixed;${side}:${mobile.matches ? 16 : 24}px;bottom:calc(${mobile.matches ? 16 : 24}px + env(safe-area-inset-bottom));z-index:2147483645;display:flex;align-items:center;gap:10px;height:52px;max-width:calc(100vw - 32px);padding:0 20px 0 16px;border-radius:26px;background:${color};color:#fff;cursor:pointer;font:600 15px "Be Vietnam Pro","Segoe UI",system-ui,sans-serif;white-space:nowrap;box-shadow:0 6px 20px #0d203640`
-    if (bold) launcher.style.cssText += `border:2px solid #1b1c22;border-radius:10px;color:${onColor};box-shadow:4px 4px 0 #1b1c22`
+    launcher.style.cssText = `all:initial;box-sizing:border-box;position:fixed;${side}:${mobile.matches ? 16 : 24}px;bottom:calc(${mobile.matches ? 16 : 24}px + env(safe-area-inset-bottom));z-index:2147483645;display:flex;align-items:center;gap:10px;height:52px;max-width:calc(100vw - 32px);padding:0 20px 0 16px;cursor:pointer;font:600 15px "Be Vietnam Pro","Segoe UI",system-ui,sans-serif;white-space:nowrap`
+    function dress() {
+      const bold = theme === 'bold', [color, paper] = looks[theme]
+      Object.assign(launcher.style,{background:color,color:onto(color),border:bold ? '2px solid #1b1c22' : 'none',
+        borderRadius:bold ? '10px' : '26px',boxShadow:bold ? '4px 4px 0 #1b1c22' : '0 6px 20px #0d203640'})
+      if (frame && !container) Object.assign(frame.style,{background:paper,boxSizing:'border-box',
+        border:bold && !mobile.matches ? '2px solid #1b1c22' : 'none',
+        boxShadow:!bold ? '0 16px 48px #0d203638,0 0 0 1px ' + (theme === 'night' ? '#2b3f58' : '#cfdae5') : mobile.matches ? 'none' : '6px 6px 0 #1b1c22'})
+    }
+    dress()
     launcher.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/></svg>'
     if (opts.icon) {
       const icon = new URL(opts.icon, location.href)
@@ -63,14 +82,14 @@
       const vv = window.visualViewport
       const height = vv?.height || innerHeight
       const width = vv?.width || innerWidth
+      const bold = theme === 'bold'
       const gap = mobile.matches ? 0 : 24
-      const h = mobile.matches ? height : Math.min(large ? height : bold ? 720 : 680, height - gap * 2)
-      const w = mobile.matches ? width : Math.min(large ? 860 : bold ? 440 : 410, width - gap * 2)
+      const h = mobile.matches ? height : Math.min(large ? height : theme ? 720 : 680, height - gap * 2)
+      const w = mobile.matches ? width : Math.min(large ? 860 : theme ? 440 : 410, width - gap * 2)
       Object.assign(frame.style, {width:w+'px',height:h+'px',left:((vv?.offsetLeft || 0) +
         (side === 'left' ? gap : width - w - gap))+'px',top:((vv?.offsetTop || 0)+height-h-gap)+'px',
         borderRadius:mobile.matches?'0':bold?'12px':'16px'})
-      if (bold) Object.assign(frame.style, {boxSizing:'border-box',border:mobile.matches?'none':'2px solid #1b1c22',
-        boxShadow:mobile.matches?'none':'6px 6px 0 #1b1c22'})
+      dress()
     }
     function open() {
       if (destroyed || opened) return
@@ -81,7 +100,7 @@
         frame.title = title
         frame.allow = 'clipboard-write'
         frame.style.cssText = container ? 'display:block;width:100%;height:100%;border:none;color-scheme:light' : 'position:fixed;border:none;z-index:2147483646;background:#fff;box-shadow:0 16px 48px #0d203638,0 0 0 1px #cfdae5;color-scheme:light'
-        frame.src = page.href + '#origin=' + encodeURIComponent(location.origin) + (bold ? '&theme=bold' : '')
+        frame.src = page.href + '#origin=' + encodeURIComponent(location.origin) + (theme ? '&theme=' + theme : '')
         ;(container || document.body).append(frame)
       }
       frame.style.display = 'block'
@@ -164,13 +183,18 @@
       if (!frame || event.source !== frame.contentWindow || event.origin !== page.origin ||
           data?.channel !== 'assistant:1' || destroyed) return
       if (data.type === 'ready') {
-        send({type:'init',title,color,onColor,accounts:opts.accounts === true,suggestions:opts.suggestions || [],page:!!container})
+        send({type:'init',title,color:brand,onColor:brand && onto(brand),themes:opts.themes === true,accounts:opts.accounts === true,suggestions:opts.suggestions || [],page:!!container})
         return
       }
       if (data.type === 'close') return close()
       if (data.type === 'resize') {
         large = !!data.large
         return resize()
+      }
+      if (opts.themes === true && data.type === 'theme' && data.theme && Object.hasOwn(looks,data.theme)) {
+        theme = data.theme
+        try { localStorage.setItem(themeKey,theme) } catch {}
+        return container ? dress() : resize()
       }
       if (opts.accounts === true && data.type === 'accounts') {
         fetch(new URL('accounts',endpoint),{credentials:'same-origin'}).then(r => r.ok ? r.json() : null).catch(() => null)

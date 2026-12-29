@@ -391,7 +391,7 @@ Khi đã truyền `widget_dir`, SDK phục vụ bốn tệp của [widget](../wi
 
 Nút **Lịch sử** mở lại các cuộc trò chuyện cũ. Danh sách gồm tối đa 50 cuộc, nằm trong `localStorage` và chỉ hiện các cuộc có cùng `context` (người đang hỏi). Nội dung nằm ở server, server kiểm tra người đọc mỗi lần mở.
 
-Truyền `theme: 'bold'` để có giao diện viền đậm, nền chấm giống trang chat đầy đủ. Khi đó `color` là màu nhấn, mặc định vàng. Không truyền thì dùng bản tối giản.
+Truyền `theme: 'bold'` để có giao diện viền đậm, nền chấm giống trang chat đầy đủ. Khi đó `color` là màu nhấn, mặc định vàng. Không truyền thì dùng bản đơn giản. Các giá trị khác là `paper`, `day` và `night`. Truyền `themes: true` để người dùng tự đổi trong khung chat, lựa chọn được nhớ trên trình duyệt.
 
 Ngoài `start`, `delta`, `table`, `done`, `error`, backend có thể gửi thêm ba sự kiện. `step` với `{"id": "...", "state": "running|done|error", "text": "..."}` thêm hoặc cập nhật một dòng trong danh sách bước. `status` với `{"text": "..."}` thay dòng “Đang xử lý…” trong lúc chờ. `choices` với `{"items": ["..."]}` hiện các lựa chọn để người dùng bấm. Câu trả lời hiển thị chữ đậm, danh sách, tiêu đề và bảng Markdown, không nhận HTML.
 

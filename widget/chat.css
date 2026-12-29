@@ -187,14 +187,39 @@ td.num{font-weight:600}
 
 /* Composer. Text stays at 16px so iOS does not zoom in on focus. */
 footer{padding:4px 12px 12px}
-form{display:flex;align-items:flex-end;gap:8px;max-width:784px;margin:0 auto;padding:6px 6px 6px 14px;border:1px solid #8497ab;border-radius:14px}
+form{display:flex;align-items:flex-end;gap:8px;max-width:784px;margin:0 auto;padding:6px 6px 6px 14px;border:1px solid var(--field,#8497ab);border-radius:14px}
 form:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 textarea,textarea:focus-visible{outline:0}
 textarea{flex:1;min-width:0;height:36px;max-height:168px;padding:6px 0;resize:none;font-size:16px;line-height:24px}
 textarea::placeholder{color:var(--muted);opacity:.8}
-#send,#stop{flex:none;width:36px;height:36px;border-radius:10px;background:var(--accent);color:#fff}
+#send,#stop{flex:none;width:36px;height:36px;border-radius:10px;background:var(--accent);color:var(--on-accent,#fff)}
 #send:hover:enabled,#stop:hover{background:var(--accent);filter:brightness(.8)}
 #stop i{width:11px;height:11px;border-radius:2px;background:currentColor}
+
+/* Theme picker */
+.looks{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#threads .looks button{position:relative;width:100%;height:84px;margin:0;padding:0;border:0;border-radius:9px;box-shadow:inset 0 0 0 1px #0000002e}
+#threads .looks [aria-pressed=true]{outline:2px solid var(--accent);outline-offset:3px}
+#threads .looks span{position:absolute;left:8px;bottom:8px;padding:2px 8px;border-radius:5px;background:#fff;color:#1b1c22;font-size:12px;font-weight:600}
+#threads .looks .look-paper,#threads .looks .look-paper:hover:enabled{background:linear-gradient(#b1502f,#b1502f) 50% 26%/34% 2px no-repeat,linear-gradient(#fff,#fff) 50% 52%/62% 26% no-repeat,#f3f0e6}
+#threads .looks .look-bold,#threads .looks .look-bold:hover:enabled{background:linear-gradient(#1b1c22,#1b1c22) 50% 26%/46% 4px no-repeat,linear-gradient(#ffd932,#ffd932) 50% 52%/54% 26% no-repeat,#f6f7f1}
+#threads .looks .look-day,#threads .looks .look-day:hover:enabled{background:radial-gradient(circle at 72% 40%,#fffbe8 0 6px,#ffd98c80 7px,transparent 18px),linear-gradient(transparent 74%,#1c4c51 75%),linear-gradient(#83b9e2,#ffdcae 76%)}
+#threads .looks .look-night,#threads .looks .look-night:hover:enabled{background:radial-gradient(circle at 72% 32%,#fdf5df 0 6px,#7fa7d64d 7px,transparent 17px),linear-gradient(transparent 74%,#02060d 75%),linear-gradient(#060d1b,#2b4a6d 76%)}
+
+/* The other looks of the full page */
+.paper{--accent:#b1502f;--surface:#faf9f5;--raised:#f1efe7;--tint:#f0ede4;--ink:#24231f;--soft:#45433c;--muted:#6d6a60;--line:#e3dfd3;--field:#d5d0c1}
+.paper h1{margin:26px 0 8px;text-align:center;font-family:Georgia,"Times New Roman",serif;font-size:27px;font-weight:400}
+.paper #intro p{text-align:center}
+.paper form{background:#fff;border-radius:18px;box-shadow:0 4px 22px #3d35200d}
+.paper form:focus-within{border-color:#c9c3b2;box-shadow:0 4px 26px #3d35201a}
+.paper .sheet{background:#fff}
+.day{--accent:#14508c;--surface:#f3f7fa;--raised:#eaf0f5;--tint:#d9e7f4;--line:#cfdae5}
+.day body{background:linear-gradient(#a9cfec,#f8e3c4 210px,var(--surface) 380px)}
+.day :is(header,form,.sheet){background:#ffffffd9}
+.night{color-scheme:dark;--accent:#ffd27a;--on-accent:#2a1c02;--surface:#0b1422;--raised:#1d2d43;--tint:#1f3a5a;--ink:#eef4fb;--soft:#cbd7e5;--muted:#9db0c6;--line:#2b3f58;--low:#ff9f92;--field:#3b526e}
+.night body{background:radial-gradient(circle at 82% 96px,#fdf5df 0 11px,#7fa7d62e 12px,transparent 62px),linear-gradient(#060d1b,#1b3350 300px,var(--surface) 560px)}
+.night :is(header,form,.sheet){background:#132032e6}
+.night .past main,.day .past main{background:none}
 
 /* theme:'bold'. Flat color, thick dark lines and hard shadows, same as the full page. */
 .bold{--accent:#1b1c22;--pop:#ffd932;--on-pop:#1b1c22;--mint:#86e8bd;--surface:#f6f7f1;--raised:#fff3b8;--tint:#86e8bd;--ink:#1b1c22;--soft:#1b1c22;--muted:#5a5c66;--line:#1b1c2233;--edge:1.5px solid #1b1c22}

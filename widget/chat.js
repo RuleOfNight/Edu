@@ -7,8 +7,21 @@
   const input = $('input')
   const main = document.querySelector('main')
   let pending, reply, context, opening, switching, canSwitch = false, initialized = false
-  const bold = params.get('theme') === 'bold'
-  document.documentElement.classList.toggle('bold',bold)
+  const THEMES = {paper:'Tối giản',bold:'Neubrutalism',day:'Ban ngày',night:'Ban đêm'}
+  let theme = '', brand = {}, canTheme = false
+  function dress(name) {
+    const root = document.documentElement
+    theme = Object.hasOwn(THEMES,name || '') ? name : ''
+    root.classList.remove(...Object.keys(THEMES))
+    if (theme) root.classList.add(theme)
+    for (const name of ['--pop','--on-pop','--accent','--on-accent']) root.style.removeProperty(name)
+    // A brand color only suits the two looks built around one color.
+    if (brand.color && (!theme || theme === 'bold')) {
+      root.style.setProperty(theme ? '--pop' : '--accent',brand.color)
+      if (brand.on) root.style.setProperty(theme ? '--on-pop' : '--on-accent',brand.on)
+    }
+  }
+  dress(params.get('theme'))
   function post(data) {
     const value = {channel:'assistant:1',...data}
     if (!native) {
@@ -194,6 +207,7 @@
     $('past').disabled = !!pending
     $('who').hidden = native || !canSwitch
     $('who').disabled = !!pending
+    $('look').hidden = native || !canTheme
     $('new').hidden = native || !initialized || !$('log').childElementCount
     input.style.height = 'auto'
     input.style.height = Math.min(168,input.scrollHeight) + 'px'
@@ -219,7 +233,7 @@
   function showThreads(on, from = 'past') {
     document.body.classList.toggle('past',on)
     $('threads').hidden = !on
-    for (const id of ['past','who']) $(id).setAttribute('aria-expanded',String(on && id === from))
+    for (const id of ['past','who','look']) $(id).setAttribute('aria-expanded',String(on && id === from))
     if (!on) scrollDown()
   }
   function when(at) {
@@ -350,10 +364,11 @@
       document.documentElement.classList.toggle('page',!!data.page)
       $('close').hidden = !!data.page
       canSwitch = data.accounts === true
+      canTheme = data.themes === true
       $('resize').hidden = native || !!data.page
       if (/^#[a-f0-9]{6}$/i.test(data.color)) {
-        document.documentElement.style.setProperty(bold ? '--pop' : '--accent',data.color)
-        if (/^#[a-f0-9]{6}$/i.test(data.onColor)) document.documentElement.style.setProperty('--on-pop',data.onColor)
+        brand = {color:data.color,on:/^#[a-f0-9]{6}$/i.test(data.onColor) ? data.onColor : ''}
+        dress(theme)
       }
       for (const text of (data.suggestions || []).slice(0,5)) {
         suggestion(text,$('choices'))
@@ -438,6 +453,25 @@
   $('past').onclick = () => {
     if ($('past').getAttribute('aria-expanded') === 'true') showThreads(false)
     else post({type:'threads'})
+  }
+  $('look').onclick = () => {
+    if ($('look').getAttribute('aria-expanded') === 'true') return showThreads(false)
+    const box = $('threads')
+    box.replaceChildren()
+    node('h2','Giao diện','',box)
+    const grid = node('div','','looks',box)
+    for (const [id,label] of Object.entries(THEMES)) {
+      const button = node('button','','look-' + id,grid)
+      node('span',label,'',button)
+      button.setAttribute('aria-pressed',String(id === theme))
+      button.onclick = () => {
+        dress(id)
+        post({type:'theme',theme:id})
+        for (const other of grid.children) other.setAttribute('aria-pressed',String(other === button))
+      }
+    }
+    showThreads(true,'look')
+    main.scrollTop = 0
   }
   $('who').onclick = () => {
     if ($('who').getAttribute('aria-expanded') === 'true') showThreads(false)
