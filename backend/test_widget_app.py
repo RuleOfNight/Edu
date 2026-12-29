@@ -37,8 +37,8 @@ class WidgetAppTests(TestCase):
                 await emit('wire_log', dict(summary='secret'))
                 await activity('thinking_step', dict(step_id='ingress', status='running'))
                 await activity('thinking_step', dict(step_id='mcp_1', label='SELECT secret', status='running', public=True))
-                await activity('thinking_step', dict(step_id='mcp_1', label='Mình đang tính điểm trung bình.', status='running', public=True))
-                await activity('thinking_step', dict(step_id='mcp_1', status='done', label='Mình đang tính điểm trung bình.', public=True))
+                await activity('thinking_step', dict(step_id='mcp_1', label='Tính điểm trung bình.', status='running', public=True))
+                await activity('thinking_step', dict(step_id='mcp_1', status='done', label='Tính điểm trung bình.', public=True))
             llm_agent.save_chat_turn('s1', persona.username, req.message, RESULT['answer'], 'tr_secret',
                                      dict(choices=RESULT['choices'], scope_fingerprint='f'), dict(scope_fingerprint='f'))
             return dict(RESULT)
@@ -59,7 +59,7 @@ class WidgetAppTests(TestCase):
         text = self.web.post(URL, json=ASK).text
         self.assertEqual([x[7:] for x in text.splitlines() if x.startswith('event: ')],
                          ['start', 'status', 'step', 'status', 'step', 'step', 'delta', 'table', 'choices', 'done'])
-        self.assertIn('"state": "done", "text": "Mình đang tính điểm trung bình."', text)
+        self.assertIn('"state": "done", "text": "Tính điểm trung bình."', text)
         self.assertIn('{"columns": ["Lớp", "ĐTB CK"], "rows": [["10A2", "6,12"]], "scores": [1]}', text)
         plain = self.web.post(URL, json=dict(ASK, stream=False)).json()
         self.assertEqual(plain['tables'][0]['rows'], [['10A2', '6,12']])
