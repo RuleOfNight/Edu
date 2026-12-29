@@ -391,7 +391,7 @@ Khi đã truyền `widget_dir`, SDK phục vụ bốn tệp của [widget](../wi
 
 Truyền `theme: 'bold'` để có giao diện viền đậm, nền chấm giống trang chat đầy đủ. Khi đó `color` là màu nhấn, mặc định vàng. Không truyền thì dùng bản tối giản.
 
-Ngoài `start`, `delta`, `table`, `done`, `error`, backend có thể gửi thêm ba sự kiện. `step` với `{"id": "...", "state": "running|completed|error", "text": "..."}` thêm hoặc cập nhật một dòng trong danh sách bước. `status` với `{"text": "..."}` thay dòng “Đang xử lý…” trong lúc chờ. `choices` với `{"items": ["..."]}` hiện các lựa chọn để người dùng bấm. Câu trả lời hiển thị chữ đậm, danh sách, tiêu đề và bảng Markdown, không nhận HTML.
+Ngoài `start`, `delta`, `table`, `done`, `error`, backend có thể gửi thêm ba sự kiện. `step` với `{"id": "...", "state": "running|done|error", "text": "..."}` thêm hoặc cập nhật một dòng trong danh sách bước. `status` với `{"text": "..."}` thay dòng “Đang xử lý…” trong lúc chờ. `choices` với `{"items": ["..."]}` hiện các lựa chọn để người dùng bấm. Câu trả lời hiển thị chữ đậm, danh sách, tiêu đề và bảng Markdown, không nhận HTML.
 
 ## Chat học vụ trên cổng riêng
 
