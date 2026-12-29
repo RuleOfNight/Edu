@@ -274,34 +274,34 @@
     'Đang khoanh vùng dữ liệu được xem', 'Đang cài đặt môi trường cho bạn', 'Chờ một chút',
   ]
   // Uneven on purpose. Equal steps look like a slideshow.
-  const PACE = [950,750,900,800,1000,700]
+  const PACE = [1100,950,1050,950,1150,900]
   // The server checks the token, the permission table and the row policies while the lines run.
   async function change(person) {
     const wait = ms => new Promise(done => setTimeout(done,ms))
-    const lines = $('switch-lines')
-    lines.replaceChildren()
-    for (const text of CHECKS) node('li',text,'',lines)
-    // The current line sits in the middle. Earlier ones drift up and fade.
-    const show = at => {
-      [...lines.children].forEach((item,i) => { item.className = i === at ? 'on' : Math.abs(i - at) === 1 ? 'near' : '' })
-      const item = lines.children[at]
-      lines.style.transform = `translateY(${-(item.offsetTop + item.offsetHeight / 2)}px)`
-      $('switch-line').textContent = item.textContent
+    const words = $('switch-text')
+    words.replaceChildren()
+    // One line at a time: the old one fades before the next one shows.
+    const show = text => {
+      for (const old of words.children) {
+        old.className = 'off'
+        setTimeout(() => old.remove(),350)
+      }
+      node('span',text,'',words)
+      $('switch-line').textContent = text
     }
     $('switching').className = ''
     $('switching').hidden = false
     for (const el of [document.querySelector('header'),main,document.querySelector('footer')]) el.inert = true
     const answered = new Promise(done => { switching = done })
     post({type:'switch',username:person.context})
-    for (const at of CHECKS.keys()) {
-      show(at)
+    for (const [at,text] of CHECKS.entries()) {
+      show(text)
       await wait(PACE[at])
     }
     const result = await answered
     switching = null
-    node('li',result.person ? `Sẵn sàng. Bạn đang xem ${result.person.reach}` : result.message,'',lines)
     $('switching').className = result.person ? 'ready' : 'failed'
-    show(CHECKS.length)
+    show(result.person ? `Sẵn sàng. Bạn đang xem ${result.person.reach}` : result.message)
     if (result.person) {
       $('log').replaceChildren()
       reply = context = null

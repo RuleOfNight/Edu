@@ -384,7 +384,7 @@
   ];
 
   // Uneven on purpose. Equal steps look like a slideshow.
-  const PACE = [950, 750, 900, 800, 1000, 700];
+  const PACE = [1100, 950, 1050, 950, 1150, 900];
 
   async function enter(person) {
     user = person;
@@ -402,17 +402,19 @@
     $("account-dialog").close();
     if (person.context === user?.context) return;
     cancel();
-    const screen = $("switching"), lines = $("switch-lines");
-    lines.replaceChildren(...CHECKS.map((text) => el("li", "", text)));
+    const screen = $("switching"), words = $("switch-text");
+    words.replaceChildren();
     screen.className = "switching";
     screen.hidden = false;
     document.querySelectorAll("#rail, #chat-pane").forEach((part) => { part.inert = true; });
-    // The current line sits in the middle. Earlier ones drift up and fade.
-    const show = (at) => {
-      [...lines.children].forEach((item, i) => { item.className = i === at ? "on" : Math.abs(i - at) === 1 ? "near" : ""; });
-      const item = lines.children[at];
-      lines.style.transform = `translateY(${-(item.offsetTop + item.offsetHeight / 2)}px)`;
-      $("switch-line").textContent = item.textContent;
+    // One line at a time: the old one fades before the next one shows.
+    const show = (text) => {
+      for (const old of words.children) {
+        old.className = "off";
+        setTimeout(() => old.remove(), 350);
+      }
+      words.append(el("span", "", text));
+      $("switch-line").textContent = text;
     };
     let result, problem = "Chưa chuyển được tài khoản. Bạn thử lại nhé.";
     const work = fetch("/api/assistant/account", {
@@ -423,14 +425,13 @@
       if (response.ok) result = data;
       else if (typeof data.detail === "string") problem = data.detail;
     }).catch(() => {});
-    for (const at of CHECKS.keys()) {
-      show(at);
+    for (const [at, text] of CHECKS.entries()) {
+      show(text);
       await pause(PACE[at]);
     }
     await work;
-    lines.append(el("li", "", result ? `Sẵn sàng. Bạn đang xem ${result.reach}` : problem));
     screen.classList.add(result ? "ready" : "failed");
-    show(CHECKS.length);
+    show(result ? `Sẵn sàng. Bạn đang xem ${result.reach}` : problem);
     if (result) await enter(result);
     await pause(result ? 1300 : 2400);
     screen.classList.add("leave");
