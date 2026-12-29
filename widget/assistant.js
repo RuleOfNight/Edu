@@ -126,6 +126,8 @@
           body:JSON.stringify({...body,session_id:session})})
         if (!response.ok) {
           const denied = [401,403].includes(response.status)
+          const full = response.status === 429 ? (await response.json().catch(() => null))?.detail : null
+          if (typeof full === 'string') return emit('error',{message:full})
           emit('error',{denied,message:denied?'Bạn cần đăng nhập lại hoặc kiểm tra quyền.':'Chưa thể kết nối. Hãy thử lại.'})
           return
         }

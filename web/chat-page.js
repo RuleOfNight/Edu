@@ -286,6 +286,7 @@
         body: JSON.stringify({ session_id: id, message: question, stream: true }),
       });
       if ([401, 403].includes(response.status)) problem = "Bạn cần đăng nhập lại hoặc kiểm tra quyền.";
+      if (response.status === 429) problem = (await response.json()).detail;
       if (!response.ok) throw new Error();
       for await (const [kind, data] of events(response)) {
         if (controller.signal.aborted) return;
@@ -299,7 +300,7 @@
         else if (kind === "table") view.table(data), turn.tables.push(data);
         else if (kind === "choices") turn.choices = data.items;
         else if (kind === "error") { problem = data.message; break; }
-        else if (kind === "done") { finished = true; break; }
+        else if (kind === "done") { finished = true; showUsage(data.usage); break; }
         follow(view.row);
       }
       if (!finished) throw new Error();
@@ -383,11 +384,25 @@
     "Đang khoanh vùng dữ liệu được xem", "Đang cài đặt môi trường cho bạn", "Chờ một chút",
   ];
 
+  function showUsage(usage) {
+    const share = usage ? Math.round((usage.left / usage.limit) * 100) : 100;
+    const ring = $("usage-ring");
+    ring.style.strokeDasharray = `${share} 100`;
+    ring.style.visibility = share ? "" : "hidden";
+    $("btn-usage").classList.toggle("low", share <= 20);
+    $("btn-usage").title = usage ? `Còn ${share}% lượt hỏi hôm nay` : "Không giới hạn lượt hỏi";
+    $("btn-usage").setAttribute("aria-label", $("btn-usage").title);
+    const text = $("usage-text");
+    if (usage) text.replaceChildren(el("strong", "", `Còn ${share}%`), ` ${usage.left}/${usage.limit} câu. Làm mới lúc 0 giờ.`);
+    else text.textContent = "Không giới hạn.";
+  }
+
   // Uneven on purpose. Equal steps look like a slideshow.
   const PACE = [1100, 950, 1050, 950, 1150, 900];
 
   async function enter(person) {
     user = person;
+    showUsage(person.usage);
     $("profile-name").textContent = person.name;
     $("profile-role").textContent = $("profile-role").title = person.role;
     $("profile-avatar").textContent = initials(person.name);

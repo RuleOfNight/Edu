@@ -104,7 +104,7 @@ class WidgetAppTests(TestCase):
 
     def test_reader_sees_and_deletes_only_their_own_chat(self):
         person = self.web.get('/api/assistant/me').json()
-        self.assertEqual((person['context'], set(person)), ('gv_thilan', {'context', 'name', 'role', 'can_switch'}))
+        self.assertEqual((person['context'], set(person)), ('gv_thilan', {'context', 'name', 'role', 'can_switch', 'usage'}))
         self.web.post(URL, json=ASK)
         with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
             self.assertEqual(self.web.delete(URL + '/s1').status_code, 403)
@@ -152,6 +152,24 @@ class WidgetAppTests(TestCase):
                 self.assertEqual(other.post(URL, json=ASK).status_code, 401)
         # With the demo setting off, an old cookie means nothing.
         self.assertEqual(self.web.get('/api/assistant/me').json()['context'], 'gv_thilan')
+
+    def test_daily_questions_run_out_per_reader(self):
+        left = lambda: self.web.get('/api/assistant/me').json()['usage']
+        with patch.dict(os.environ, WIDGET_DAILY_QUESTIONS='2'):
+            self.assertEqual(left(), dict(limit=2, left=2))
+            self.web.post(URL, json=dict(ASK, message='lỗi'))  # A failure is free.
+            self.assertIn('"usage": {"limit": 2, "left": 1}', self.web.post(URL, json=ASK).text)
+            self.web.post(URL, json=dict(ASK, stream=False))
+            self.web.delete(URL + '/s1')
+            refused = self.web.post(URL, json=ASK)
+            self.assertEqual((refused.status_code, left()['left']), (429, 0))
+            self.assertIn('hết 2 lượt', refused.json()['detail'])
+            self.assertEqual(self.web.post(URL, json=dict(session_id='s1', history=True)).status_code, 200)
+            with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
+                self.assertEqual(left()['left'], 2)
+        with patch.dict(os.environ, WIDGET_DAILY_QUESTIONS='0'):
+            self.assertIsNone(left())
+            self.assertEqual(self.web.post(URL, json=ASK).status_code, 200)
 
     def test_console_is_not_published(self):
         for path in ('/api/bootstrap', '/api/persona/gd_minhtri/jwt', '/api/explorer/postgres/tables', '/api/packets',

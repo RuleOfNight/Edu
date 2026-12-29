@@ -49,6 +49,8 @@ services:
       WIDGET_PERSONA: ${WIDGET_PERSONA:-gd_minhtri}
       # 1 lets anyone who can open the page become any account. Demo only.
       WIDGET_SWITCH_ACCOUNTS: ${WIDGET_SWITCH_ACCOUNTS:-0}
+      # Answered questions per account and day. 0 means no limit.
+      WIDGET_DAILY_QUESTIONS: ${WIDGET_DAILY_QUESTIONS:-100}
       WIDGET_API_KEY: ${WIDGET_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}

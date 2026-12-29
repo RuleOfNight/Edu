@@ -24,6 +24,8 @@ Bản demo gồm trang chat, widget, ClickHouse và dữ liệu mẫu, chạy b�
 
 Người hỏi mặc định là lãnh đạo `gd_minhtri`. Đặt `WIDGET_PERSONA=gv_thilan` trong `.env` rồi chạy lại lệnh trên để xem dưới quyền một giáo viên.
 
+Mỗi tài khoản được 100 câu trả lời một ngày, vòng tròn cạnh tên cho biết còn bao nhiêu. Đổi bằng `WIDGET_DAILY_QUESTIONS`, `0` là không giới hạn.
+
 Đặt `WIDGET_SWITCH_ACCOUNTS=1` để đổi tài khoản ngay trên trang (với widget thì thêm `accounts: true` khi mount). Mỗi lần đổi, server ký JWT, đọc bảng `permission` và mở RLS cho đúng người đó. Lựa chọn nằm trong cookie có chữ ký. **Không cần mật khẩu, nên chỉ dùng để demo**: ai mở được trang cũng chọn được mọi tài khoản.
 
 ```powershell

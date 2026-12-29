@@ -96,6 +96,8 @@ def _init_chat_db() -> None:
         conn.execute(
             "CREATE TABLE IF NOT EXISTS chat_tables (trace_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tables_json TEXT NOT NULL)"
         )
+        # Kept apart from the messages, so deleting a chat does not give questions back.
+        conn.execute("CREATE TABLE IF NOT EXISTS daily_questions (username TEXT, day TEXT, used INTEGER NOT NULL, PRIMARY KEY (username, day))")
         conn.execute("CREATE INDEX IF NOT EXISTS chat_tables_session ON chat_tables (session_id)")
         conn.commit()
     finally:
@@ -103,6 +105,21 @@ def _init_chat_db() -> None:
 
 
 _init_chat_db()
+
+
+def questions_today(username: str, add: int = 0) -> int:
+    """How many questions this reader has had answered today, Vietnam time."""
+    day = datetime.now(VN_TZ).date().isoformat()
+    conn = sqlite3.connect(CHAT_SQLITE_PATH)
+    try:
+        if add:
+            conn.execute("INSERT INTO daily_questions VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET used = used + excluded.used",
+                         [username, day, add])
+            conn.commit()
+        row = conn.execute("SELECT used FROM daily_questions WHERE username = ? AND day = ?", [username, day]).fetchone()
+        return row[0] if row else 0
+    finally:
+        conn.close()
 
 
 def save_tables(session_id: str, trace_id: str, tables: list[dict[str, Any]]) -> None:

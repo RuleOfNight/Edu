@@ -24,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend import app as console, live_schema, schema_chat
 from backend.chat_host import next_prompt
-from backend.chat_host.llm_agent import clear_session, load_session_state, load_tables, save_tables
+from backend.chat_host.llm_agent import clear_session, load_session_state, load_tables, questions_today, save_tables
 from backend.config import BASE_DIR, DATA_DIR, SCHOOL_SESSION
 from backend.mcp_middleware.auth_header import MiddlewareError, school_scope
 from backend.school_accounts import accounts
@@ -99,6 +99,12 @@ def current_user(request: Request) -> str:
     if not account or not account.is_active:
         raise HTTPException(401, 'Tài khoản không còn hoạt động.')
     return name
+
+
+def _usage(user, add=0):
+    """Questions left today. None when there is no limit."""
+    limit = int(os.getenv('WIDGET_DAILY_QUESTIONS') or 100)
+    return dict(limit=limit, left=max(0, limit - questions_today(user, add))) if limit > 0 else None
 
 
 def _person(account):
@@ -212,6 +218,7 @@ async def _ask(request, user, body, emit=None):
         value = _public(result)
         if value['tables'] and result.get('trace_id'):
             await run_in_threadpool(save_tables, body.session_id, result['trace_id'], value['tables'])
+        value['usage'] = await run_in_threadpool(_usage, user, 1)  # Only answered questions count.
         return value
     finally:
         SCHOOL_SESSION.reset(token)
@@ -235,6 +242,9 @@ async def chat(body: Chat | History, request: Request, user: str = Depends(curre
     live_schema._owner(request)  # Refuse requests sent from another site's page.
     if isinstance(body, History):
         return JSONResponse(await run_in_threadpool(_history, user, body.session_id), headers=HEADERS)
+    usage = await run_in_threadpool(_usage, user)
+    if usage and not usage['left']:
+        raise HTTPException(429, f"Bạn đã dùng hết {usage['limit']} lượt hỏi hôm nay. Lượt mới có lúc 0 giờ.")
     if not body.stream:
         try:
             return JSONResponse(dict(await _ask(request, user, body), context=user), headers=HEADERS)
@@ -260,7 +270,7 @@ async def chat(body: Chat | History, request: Request, user: str = Depends(curre
                     await queue.put(('table', table))
                 if result['choices']:
                     await queue.put(('choices', {'items': result['choices']}))
-                await queue.put(('done', {}))
+                await queue.put(('done', {'usage': result['usage']}))
             except Exception:
                 await queue.put(('error', {'message': FAILED}))
 
@@ -305,7 +315,7 @@ def forget(request: Request, session: str = Path(pattern=r'^[a-zA-Z0-9_-]{1,96}$
 
 @app.get('/api/assistant/me')
 def me(user: str = Depends(current_user)):
-    return JSONResponse(dict(_person(accounts()[user]), can_switch=can_switch()), headers=HEADERS)
+    return JSONResponse(dict(_person(accounts()[user]), can_switch=can_switch(), usage=_usage(user)), headers=HEADERS)
 
 
 class Switch(BaseModel):
@@ -343,7 +353,7 @@ def switch(body: Switch, request: Request):
         raise HTTPException(503, 'Chưa xác minh được quyền của tài khoản này.') from None
     finally:
         SCHOOL_SESSION.reset(token)
-    answer = JSONResponse(dict(_person(account), can_switch=True, reach=_reach(scope.grants)), headers=HEADERS)
+    answer = JSONResponse(dict(_person(account), can_switch=True, reach=_reach(scope.grants), usage=_usage(account.username)), headers=HEADERS)
     value = jwt.encode(dict(sub=account.username, aud=COOKIE, exp=int(time.time()) + COOKIE_HOURS * 3600), _key(), 'HS256')
     answer.set_cookie(_cookie(), value, max_age=COOKIE_HOURS * 3600, path='/api/assistant', httponly=True,
                       samesite='strict', secure=request.url.scheme == 'https')

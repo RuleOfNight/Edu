@@ -728,3 +728,42 @@ button.railProfile:disabled {
     background: none;
   }
 }
+
+/* Questions left today */
+.usageRing {
+  width: 26px;
+  height: 26px;
+  fill: none;
+}
+.usageRing circle {
+  stroke: currentColor;
+  stroke-width: 3;
+  opacity: 0.18;
+}
+.usageRing .left {
+  opacity: 1;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition: stroke-dasharray 0.6s ease;
+}
+.usageRing rect {
+  fill: currentColor;
+  opacity: 0.3;
+}
+.usageButton.low .left {
+  stroke: #d9480f;
+}
+.usageText,
+.usageTitle {
+  margin: 0;
+}
+.usageText strong {
+  font-size: 22px;
+  font-weight: 600;
+  margin-right: 6px;
+}
+.usageTitle {
+  margin: 18px 0 8px;
+  font-weight: 600;
+}
