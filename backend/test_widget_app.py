@@ -70,6 +70,14 @@ class WidgetAppTests(TestCase):
         self.assertEqual({s[0] for s in self.seen}, {'gv_thilan'})
         self.assertTrue(all(s[2] is widget_app.console.app and s[3] is False for s in self.seen))
 
+    def test_check_totals_are_not_shown_next_to_a_list(self):
+        listed = dict(rows=[dict(lop='A', hs=1), dict(lop='B', hs=2)])
+        totals = dict(rows=[dict(nam=2026, tong=3)])
+        shown = lambda *tables: [len(t['rows']) for t in widget_app._public(dict(answer='x', tables=tables))['tables']]
+        self.assertEqual(shown(listed, totals), [2])
+        self.assertEqual(shown(totals, listed, listed), [2, 2])
+        self.assertEqual(shown(totals), [1])
+
     def test_browser_cannot_choose_who_it_is(self):
         for extra in (dict(persona='gd_minhtri'), dict(llm_api_key='x'), dict(debug_inspector=True), dict(schema_id='x')):
             self.assertEqual(self.web.post(URL, json=dict(ASK, **extra)).status_code, 422)

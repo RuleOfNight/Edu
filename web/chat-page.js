@@ -74,7 +74,9 @@
       turn.steps?.forEach(view.step);
       view.settle(turn.ms);
       view.answer(turn.answer);
-      turn.tables.forEach(view.table);
+      // Older saved answers may still hold the model's own check totals.
+      const lists = turn.tables.filter((table) => table.rows.length > 1);
+      (lists.length ? lists : turn.tables).forEach(view.table);
       view.finish(turn === turns.at(-1) ? turn.choices : []);
     }
     shell.setActive(thread.id);

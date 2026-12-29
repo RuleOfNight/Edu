@@ -110,6 +110,9 @@ def _public(result):
     # A single figure that the answer already states needs no table.
     value['tables'] = [t for t in value['tables'] if len(t['rows']) > 1 or len(t['columns']) > 1
                        or not re.search(rf'(?<![\d.,]){re.escape(t["rows"][0][0])}(?![\d]|[.,]\d)', answer)]
+    # One row of totals next to a real list is the model checking itself, not the answer.
+    if any(len(t['rows']) > 1 for t in value['tables']):
+        value['tables'] = [t for t in value['tables'] if len(t['rows']) > 1]
     if value['tables'] and result.get('trace_id'):
         _TABLES[result['trace_id']] = value['tables']
     return value
