@@ -47,6 +47,8 @@ services:
       <<: *clickhouse-env
       MCP_CLICKHOUSE_DEMO: "1"
       WIDGET_PERSONA: ${WIDGET_PERSONA:-gd_minhtri}
+      # 1 lets anyone who can open the page become any account. Demo only.
+      WIDGET_SWITCH_ACCOUNTS: ${WIDGET_SWITCH_ACCOUNTS:-0}
       WIDGET_API_KEY: ${WIDGET_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}

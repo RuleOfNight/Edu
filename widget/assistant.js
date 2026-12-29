@@ -162,13 +162,33 @@
       if (!frame || event.source !== frame.contentWindow || event.origin !== page.origin ||
           data?.channel !== 'assistant:1' || destroyed) return
       if (data.type === 'ready') {
-        send({type:'init',title,color,onColor,suggestions:opts.suggestions || [],page:!!container})
+        send({type:'init',title,color,onColor,accounts:opts.accounts === true,suggestions:opts.suggestions || [],page:!!container})
         return
       }
       if (data.type === 'close') return close()
       if (data.type === 'resize') {
         large = !!data.large
         return resize()
+      }
+      if (opts.accounts === true && data.type === 'accounts') {
+        fetch(new URL('accounts',endpoint),{credentials:'same-origin'}).then(r => r.ok ? r.json() : null).catch(() => null)
+          .then(list => send({type:'accounts',current:list?.current,items:list?.items || []}))
+        return
+      }
+      if (opts.accounts === true && data.type === 'switch' && typeof data.username === 'string') {
+        const failed = {message:'Chưa chuyển được tài khoản. Bạn thử lại nhé.'}
+        fetch(new URL('account',endpoint),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({username:data.username}),signal:AbortSignal.timeout(30000)})
+          .then(async r => {
+            const value = await r.json()
+            if (!r.ok) return typeof value.detail === 'string' ? {message:value.detail} : failed
+            pending?.controller.abort()
+            pending = null
+            session = uid()
+            try { sessionStorage.setItem(storageKey, session) } catch {}
+            return {person:value}
+          }).catch(() => failed).then(result => send({type:'switched',...result}))
+        return
       }
       const mine = () => threads().filter(t => t.context === reader)
       if (data.type === 'threads') {

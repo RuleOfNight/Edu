@@ -6,7 +6,7 @@
   const origin = params.get('origin')
   const input = $('input')
   const main = document.querySelector('main')
-  let pending, reply, context, opening, initialized = false
+  let pending, reply, context, opening, switching, canSwitch = false, initialized = false
   const bold = params.get('theme') === 'bold'
   document.documentElement.classList.toggle('bold',bold)
   function post(data) {
@@ -192,6 +192,8 @@
     $('stop').hidden = !$('send').hidden
     $('past').hidden = native || !initialized
     $('past').disabled = !!pending
+    $('who').hidden = native || !canSwitch
+    $('who').disabled = !!pending
     $('new').hidden = native || !initialized || !$('log').childElementCount
     input.style.height = 'auto'
     input.style.height = Math.min(168,input.scrollHeight) + 'px'
@@ -214,10 +216,10 @@
     scrollDown()
   }
   // The list covers the chat and gives it back unchanged when closed.
-  function showThreads(on) {
+  function showThreads(on, from = 'past') {
     document.body.classList.toggle('past',on)
     $('threads').hidden = !on
-    $('past').setAttribute('aria-expanded',String(on))
+    for (const id of ['past','who']) $(id).setAttribute('aria-expanded',String(on && id === from))
     if (!on) scrollDown()
   }
   function when(at) {
@@ -246,6 +248,65 @@
     }
     showThreads(true)
     main.scrollTop = 0
+  }
+  const initials = name => name.replace(/\(.*\)/,'').trim().split(/\s+/).slice(-2).map(x => x[0]).join('').toUpperCase()
+  function accounts({items,current}) {
+    const box = $('threads')
+    box.replaceChildren()
+    node('h2','Chuyển tài khoản','',box)
+    if (!items.length) node('p','Chưa tải được danh sách tài khoản.','',box)
+    for (const person of items) {
+      const button = node('button','','person' + (person.context === current ? ' on' : ''),box)
+      node('i',initials(person.name),'',button)
+      const words = node('div','','',button)
+      node('span',person.name,'',words)
+      node('small',person.context === current ? 'Đang dùng' : person.role,'',words)
+      button.onclick = () => {
+        showThreads(false)
+        if (person.context !== current && !pending) change(person)
+      }
+    }
+    showThreads(true,'who')
+    main.scrollTop = 0
+  }
+  const CHECKS = [
+    'Đang xác minh thông tin người dùng', 'Đang đối chiếu phiên người dùng', 'Đang đọc bảng phân quyền',
+    'Đang khoanh vùng dữ liệu được xem', 'Đang cài đặt môi trường cho bạn', 'Chờ một chút',
+  ]
+  // The server checks the token, the permission table and the row policies while the lines run.
+  async function change(person) {
+    const wait = ms => new Promise(done => setTimeout(done,ms))
+    const say = text => $('switch-line').replaceChildren(Object.assign(document.createElement('span'),{textContent:text}))
+    const bar = document.querySelector('#bar i')
+    $('face').textContent = initials(person.name)
+    $('switch-name').textContent = person.name
+    $('switching').className = ''
+    $('switching').hidden = false
+    for (const el of [document.querySelector('header'),main,document.querySelector('footer')]) el.inert = true
+    const answered = new Promise(done => { switching = done })
+    post({type:'switch',username:person.context})
+    for (const [at,text] of CHECKS.entries()) {
+      say(text)
+      bar.style.width = (at + 1) / (CHECKS.length + 1) * 100 + '%'
+      await wait(750)
+    }
+    const result = await answered
+    switching = null
+    bar.style.width = '100%'
+    $('switching').className = result.person ? 'ready' : 'failed'
+    say(result.person ? `Xong. Phạm vi: ${result.person.reach}` : result.message)
+    if (result.person) {
+      $('log').replaceChildren()
+      reply = context = null
+      initialized = true
+      intro(true)
+      request('history')
+    }
+    await wait(result.person ? 1100 : 2200)
+    $('switching').hidden = true
+    bar.style.width = '0'
+    for (const el of [document.querySelector('header'),main,document.querySelector('footer')]) el.inert = false
+    controls()
   }
   function finish(error) {
     const old = pending
@@ -280,6 +341,7 @@
       if (data.title) document.title = $('title').textContent = data.title
       document.documentElement.classList.toggle('page',!!data.page)
       $('close').hidden = !!data.page
+      canSwitch = data.accounts === true
       $('resize').hidden = native || !!data.page
       if (/^#[a-f0-9]{6}$/i.test(data.color)) {
         document.documentElement.style.setProperty(bold ? '--pop' : '--accent',data.color)
@@ -291,6 +353,8 @@
       request('history')
       return
     }
+    if (data.type === 'accounts') { if (!pending) accounts(data); return }
+    if (data.type === 'switched') { switching?.(data); return }
     if (data.type === 'threads') { if (!pending) threads(data); return }
     if (!pending || data.request_id !== pending.request_id) return
     const payload = data.payload || {}
@@ -364,8 +428,12 @@
     post({type:'resize',large})
   }
   $('past').onclick = () => {
-    if (document.body.classList.contains('past')) showThreads(false)
+    if ($('past').getAttribute('aria-expanded') === 'true') showThreads(false)
     else post({type:'threads'})
+  }
+  $('who').onclick = () => {
+    if ($('who').getAttribute('aria-expanded') === 'true') showThreads(false)
+    else post({type:'accounts'})
   }
   $('new').onclick = () => {
     showThreads(false)

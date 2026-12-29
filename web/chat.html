@@ -58,10 +58,10 @@
     <div class="railWarning" id="rail-warning" role="status" hidden></div>
     <div class="scenePicker" data-scene-picker role="group" aria-label="Giao diện"></div>
     <div class="railFoot">
-      <div class="railProfile" style="cursor:default">
+      <button type="button" class="railProfile" id="btn-account" title="Chuyển tài khoản" disabled>
         <span class="profileAvatar" id="profile-avatar" aria-hidden="true"></span>
         <span class="profileDetails"><strong id="profile-name">Đang tải…</strong><span id="profile-role"></span></span>
-      </div>
+      </button>
       <button type="button" class="themeToggle" data-open-settings aria-label="Giao diện" title="Giao diện"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
     </div>
   </div>
@@ -108,6 +108,16 @@
     <h3>Các câu hỏi thường gặp<button type="button" data-close-dialog aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></h3>
     <div id="samples-list"></div>
   </dialog>
+  <dialog class="examplesDialog accountDialog" id="account-dialog" aria-label="Chuyển tài khoản">
+    <h3>Chuyển tài khoản<button type="button" data-close-dialog aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></h3>
+    <div id="account-list"></div>
+  </dialog>
+  <div class="switching" id="switching" role="status" hidden>
+    <div class="switchFace"><span id="switch-face"></span></div>
+    <strong id="switch-name"></strong>
+    <p id="switch-line"></p>
+    <div class="switchBar"><i id="switch-bar"></i></div>
+  </div>
   <dialog class="threadDialog" id="thread-dialog" aria-label="Quản lý cuộc trò chuyện"></dialog>
 
   <script src="/static/scene.js"></script>

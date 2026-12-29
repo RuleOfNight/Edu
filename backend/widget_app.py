@@ -6,12 +6,16 @@ This app reuses its chat but publishes only the page, the widget files, one chat
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
+import secrets
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+import jwt
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -21,7 +25,8 @@ from starlette.concurrency import run_in_threadpool
 from backend import app as console, live_schema, schema_chat
 from backend.chat_host import next_prompt
 from backend.chat_host.llm_agent import clear_session, load_session_state, load_tables, save_tables
-from backend.config import BASE_DIR, SCHOOL_SESSION
+from backend.config import BASE_DIR, DATA_DIR, SCHOOL_SESSION
+from backend.mcp_middleware.auth_header import MiddlewareError, school_scope
 from backend.school_accounts import accounts
 from sdk.assistant_lite import Chat, History, _load_widget
 
@@ -55,9 +60,60 @@ FAILED = 'Chưa trả lời được câu này. Bạn thử lại nhé.'
 BLOCKED = 'Tài khoản này chưa được cấp quyền xem dữ liệu.'
 
 
+COOKIE, COOKIE_HOURS = 'assistant_account', 12
+KEY_PATH = DATA_DIR / 'widget_account.key'
+
+
+def can_switch() -> bool:
+    """Demo only: anyone who can open the page may become any account, without a password."""
+    return os.getenv('WIDGET_SWITCH_ACCOUNTS') == '1'
+
+
+def _key() -> bytes:
+    """Signs the account cookie. Kept with the chats, so a restart does not sign people out."""
+    try:
+        handle = os.open(KEY_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return KEY_PATH.read_bytes()
+    key = secrets.token_hex(32).encode()
+    with os.fdopen(handle, 'wb') as file:
+        file.write(key)
+    return key
+
+
+def _cookie() -> str:
+    """Browsers share cookies between ports, so two servers on one machine need different names."""
+    return f'{COOKIE}_{hashlib.sha256(_key()).hexdigest()[:8]}'
+
+
 def current_user(request: Request) -> str:
     """Who is asking. Replace this with the login of the real site, never with a value from the browser."""
-    return os.environ['WIDGET_PERSONA']
+    token = request.cookies.get(_cookie()) if can_switch() else None
+    if not token:
+        return os.environ['WIDGET_PERSONA']
+    try:
+        name = jwt.decode(token, _key(), algorithms=['HS256'], audience=COOKIE, options={'require': ['exp', 'sub']})['sub']
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, 'Phiên tài khoản không hợp lệ.') from None
+    account = accounts().get(name)
+    if not account or not account.is_active:
+        raise HTTPException(401, 'Tài khoản không còn hoạt động.')
+    return name
+
+
+def _person(account):
+    return dict(context=account.username, name=account.full_name, role=account.role_label)
+
+
+def _reach(grants):
+    """What the permission table opens for this account, in a few words."""
+    if any(g.grant_level == 'GROUP' for g in grants):
+        return 'Toàn hệ thống'
+    schools = {g.school_id for g in grants if g.grant_level == 'SCHOOL'}
+    if len(schools) > 1:
+        return f'{len(schools)} cơ sở'
+    names = list(dict.fromkeys(g.classroom_name or g.moving_group_name or g.program_name or g.school_name for g in grants))
+    return ', '.join(names[:3]) + (f' và {len(names) - 3} mục khác' if len(names) > 3 else '')
 
 
 @asynccontextmanager
@@ -67,6 +123,8 @@ async def lifespan(_app):
     user = (await run_in_threadpool(accounts)).get(os.getenv('WIDGET_PERSONA', ''))
     if not user or not user.is_active:
         raise RuntimeError('Đặt WIDGET_PERSONA trong .env thành một tài khoản đang hoạt động, ví dụ gv_thilan.')
+    if can_switch():
+        _key()
     await console.documents.start()
     try:
         yield
@@ -247,8 +305,49 @@ def forget(request: Request, session: str = Path(pattern=r'^[a-zA-Z0-9_-]{1,96}$
 
 @app.get('/api/assistant/me')
 def me(user: str = Depends(current_user)):
-    person = accounts()[user]
-    return JSONResponse(dict(context=user, name=person.full_name, role=person.role_label), headers=HEADERS)
+    return JSONResponse(dict(_person(accounts()[user]), can_switch=can_switch()), headers=HEADERS)
+
+
+class Switch(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    username: str = Field(pattern=r'^[\w.-]{1,128}$')
+
+
+@app.get('/api/assistant/accounts')
+def choices(request: Request):
+    live_schema._owner(request)
+    if not can_switch():
+        raise HTTPException(404)
+    try:
+        current = current_user(request)
+    except HTTPException:
+        current = None  # A stale cookie must not stop someone from choosing again.
+    return JSONResponse(dict(current=current, items=[_person(a) for a in accounts().values() if a.is_active]), headers=HEADERS)
+
+
+@app.post('/api/assistant/account')
+def switch(body: Switch, request: Request):
+    live_schema._owner(request)
+    if not can_switch():
+        raise HTTPException(404)
+    account = accounts().get(body.username)
+    if not account or not account.is_active:
+        raise HTTPException(404, 'Không có tài khoản này.')
+    # The same checks as a question: signed JWT, permission table, then the row policies of this reader.
+    token = SCHOOL_SESSION.set(f'{account.username}:switch:{secrets.token_urlsafe(12)}')
+    try:
+        scope = school_scope(account)
+    except MiddlewareError as error:
+        if error.http_status == 403:
+            raise HTTPException(403, BLOCKED) from None
+        raise HTTPException(503, 'Chưa xác minh được quyền của tài khoản này.') from None
+    finally:
+        SCHOOL_SESSION.reset(token)
+    answer = JSONResponse(dict(_person(account), can_switch=True, reach=_reach(scope.grants)), headers=HEADERS)
+    value = jwt.encode(dict(sub=account.username, aud=COOKIE, exp=int(time.time()) + COOKIE_HOURS * 3600), _key(), 'HS256')
+    answer.set_cookie(_cookie(), value, max_age=COOKIE_HOURS * 3600, path='/api/assistant', httponly=True,
+                      samesite='strict', secure=request.url.scheme == 'https')
+    return answer
 
 
 @app.get('/static/{name:path}')

@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -45,6 +46,7 @@ class WidgetAppTests(TestCase):
 
         for change in (patch.object(llm_agent, 'CHAT_SQLITE_PATH', Path(folder.name) / 'chat.sqlite'),
                        patch.object(feedback, 'PATH', Path(folder.name) / 'feedback.sqlite'),
+                       patch.object(widget_app, 'KEY_PATH', Path(folder.name) / 'account.key'),
                        patch.object(schema_chat, '_answer', answer),
                        patch.object(widget_app.console.engine, 'ensure_initialized'),
                        patch.multiple(widget_app.console.documents, start=AsyncMock(), stop=AsyncMock()),
@@ -102,7 +104,7 @@ class WidgetAppTests(TestCase):
 
     def test_reader_sees_and_deletes_only_their_own_chat(self):
         person = self.web.get('/api/assistant/me').json()
-        self.assertEqual((person['context'], set(person)), ('gv_thilan', {'context', 'name', 'role'}))
+        self.assertEqual((person['context'], set(person)), ('gv_thilan', {'context', 'name', 'role', 'can_switch'}))
         self.web.post(URL, json=ASK)
         with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
             self.assertEqual(self.web.delete(URL + '/s1').status_code, 403)
@@ -119,6 +121,37 @@ class WidgetAppTests(TestCase):
             self.assertEqual(restarted.post(URL, json=old).json()['turns'][0]['tables'][0]['rows'], [['10A2', '6,12']])
             with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
                 self.assertEqual(restarted.post(URL, json=old).status_code, 403)
+
+    def test_switching_accounts_checks_permissions_and_cannot_be_forged(self):
+        pick = lambda name, **k: self.web.post('/api/assistant/account', json=dict(username=name), **k)
+        self.assertEqual([self.web.get('/api/assistant/accounts').status_code, pick('gv_quochung').status_code], [404, 404])
+        grants = [SimpleNamespace(grant_level='CLASS', classroom_name=n, moving_group_name='', program_name='', school_name='')
+                  for n in ('10A1', '10A1', '10A2', '11A1', '12A1')]
+        with patch.dict(os.environ, WIDGET_SWITCH_ACCOUNTS='1'), \
+             patch.object(widget_app, 'school_scope', return_value=SimpleNamespace(grants=grants)) as scope:
+            listed = self.web.get('/api/assistant/accounts').json()
+            self.assertEqual((listed['current'], set(listed['items'][0])), ('gv_thilan', {'context', 'name', 'role'}))
+            self.web.post(URL, json=ASK)
+            self.assertEqual(pick('gv_quochung', headers={'Origin': 'https://other.example'}).status_code, 403)
+            self.assertEqual(pick('nobody').status_code, 404)
+            scope.side_effect = widget_app.MiddlewareError('secret', 'S')
+            refused = pick('gv_quochung')
+            self.assertEqual((refused.status_code, 'secret' in refused.text), (403, False))
+            self.assertEqual(self.web.get('/api/assistant/me').json()['context'], 'gv_thilan')
+            scope.side_effect = None
+            done = pick('gv_quochung')
+            self.assertEqual(done.json()['reach'], '10A1, 10A2, 11A1 và 1 mục khác')
+            self.assertIn('httponly', done.headers['set-cookie'].lower())
+            self.assertEqual(self.web.get('/api/assistant/me').json()['context'], 'gv_quochung')
+            self.assertEqual(self.web.post(URL, json=dict(session_id='s1', history=True)).status_code, 403)
+            self.web.post(URL, json=dict(ASK, session_id='s2'))
+            self.assertEqual(self.seen[-1][0], 'gv_quochung')
+            forged = widget_app.jwt.encode(dict(sub='gd_minhtri', aud=widget_app.COOKIE, exp=9999999999), 'x' * 64, 'HS256')
+            with TestClient(widget_app.app, cookies={widget_app._cookie(): forged}) as other:
+                self.assertEqual(other.get('/api/assistant/me').status_code, 401)
+                self.assertEqual(other.post(URL, json=ASK).status_code, 401)
+        # With the demo setting off, an old cookie means nothing.
+        self.assertEqual(self.web.get('/api/assistant/me').json()['context'], 'gv_thilan')
 
     def test_console_is_not_published(self):
         for path in ('/api/bootstrap', '/api/persona/gd_minhtri/jwt', '/api/explorer/postgres/tables', '/api/packets',

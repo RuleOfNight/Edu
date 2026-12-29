@@ -603,3 +603,152 @@ dialog {
     display: none;
   }
 }
+
+/* Accounts, on the chat page */
+button.railProfile {
+  text-align: left;
+}
+button.railProfile:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.cinema .chatRail .railFoot button.railProfile {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: auto;
+  height: auto;
+  padding: 6px;
+}
+#account-list {
+  display: grid;
+  gap: 4px;
+}
+#account-list .accountRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border-radius: 8px;
+}
+#account-list .profileAvatar {
+  background: var(--tint);
+  color: var(--ink);
+}
+#account-list .profileDetails {
+  color: var(--muted);
+}
+#account-list .profileDetails strong {
+  color: var(--ink);
+}
+.switching {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--bg, var(--surface));
+  animation: switchIn 0.25s ease-out;
+}
+.switching[hidden] {
+  display: none;
+}
+.switchFace {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  margin-bottom: 10px;
+  font-size: 26px;
+  font-weight: 600;
+}
+.switchFace::before,
+.switchFace::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+}
+.switchFace::after {
+  border-color: var(--accent) transparent transparent;
+  animation: stepTurn 0.9s linear infinite;
+}
+.switching.ready .switchFace::after {
+  border-color: #22a06b;
+  animation: none;
+}
+.switching.failed .switchFace::after {
+  border-color: #c0392b;
+  animation: none;
+}
+.switching strong {
+  font-size: 20px;
+  font-weight: 600;
+}
+.switching p {
+  min-height: 24px;
+  margin: 0;
+  color: var(--muted);
+}
+.switching p.in {
+  animation: switchLine 0.3s ease-out;
+}
+.switchBar {
+  width: min(280px, 70vw);
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--line);
+}
+.switchBar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.7s ease;
+}
+[data-scene="brutal"] .switchFace {
+  background: var(--pop);
+  border-radius: 50%;
+}
+[data-scene="brutal"] .switchFace::before {
+  border-color: #1b1c2233;
+}
+[data-scene="brutal"] .switchBar {
+  height: 14px;
+  background: #fff;
+  border: var(--edge);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+[data-scene="brutal"] .switchBar i {
+  background: var(--pop);
+}
+@keyframes switchIn {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes switchLine {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .switching,
+  .switching p.in,
+  .switchFace::after {
+    animation: none;
+  }
+}

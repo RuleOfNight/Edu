@@ -375,18 +375,104 @@
   });
   $("to-bottom").addEventListener("click", () => { log.scrollTop = log.scrollHeight; });
 
-  start();
-  fetch("/api/assistant/me").then((response) => {
-    if (!response.ok) throw new Error();
-    return response.json();
-  }).then(async (person) => {
+  // ---------------------------------------------------------------- accounts
+  const initials = (name) => name.replace(/\(.*\)/, "").trim().split(/\s+/).slice(-2).map((word) => word[0]).join("").toUpperCase();
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const CHECKS = [
+    "Đang xác minh thông tin người dùng", "Đang đối chiếu phiên người dùng", "Đang đọc bảng phân quyền",
+    "Đang khoanh vùng dữ liệu được xem", "Đang cài đặt môi trường cho bạn", "Chờ một chút",
+  ];
+
+  async function enter(person) {
     user = person;
     $("profile-name").textContent = person.name;
     $("profile-role").textContent = $("profile-role").title = person.role;
-    $("profile-avatar").textContent = person.name.split(/\s+/).slice(-2).map((word) => word[0]).join("").toUpperCase();
+    $("profile-avatar").textContent = initials(person.name);
+    $("btn-account").disabled = !person.can_switch;
     start();
     const last = await shell.setOwner("chat:" + person.context);
     if (last && !running && !turns.length) open(last);
+  }
+
+  // The server checks the token, the permission table and the row policies while the lines run.
+  async function switchTo(person) {
+    $("account-dialog").close();
+    if (person.context === user?.context) return;
+    cancel();
+    const screen = $("switching"), line = $("switch-line");
+    $("switch-face").textContent = initials(person.name);
+    $("switch-name").textContent = person.name;
+    screen.className = "switching";
+    screen.hidden = false;
+    document.querySelectorAll("#rail, #chat-pane").forEach((part) => { part.inert = true; });
+    const say = (text) => {
+      line.textContent = text;
+      line.classList.remove("in");
+      void line.offsetWidth;
+      line.classList.add("in");
+    };
+    let result, problem = "Chưa chuyển được tài khoản. Bạn thử lại nhé.";
+    const work = fetch("/api/assistant/account", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: person.context }),
+      signal: AbortSignal.timeout(30000),
+    }).then(async (response) => {
+      const data = await response.json();
+      if (response.ok) result = data;
+      else if (typeof data.detail === "string") problem = data.detail;
+    }).catch(() => {});
+    for (const [at, text] of CHECKS.entries()) {
+      say(text);
+      $("switch-bar").style.width = `${((at + 1) / (CHECKS.length + 1)) * 100}%`;
+      await pause(750);
+    }
+    await work;
+    $("switch-bar").style.width = "100%";
+    screen.classList.add(result ? "ready" : "failed");
+    say(result ? `Xong. Phạm vi: ${result.reach}` : problem);
+    if (result) await enter(result);
+    await pause(result ? 1100 : 2200);
+    screen.hidden = true;
+    $("switch-bar").style.width = "0";
+    document.querySelectorAll("#rail, #chat-pane").forEach((part) => { part.inert = false; });
+    updateComposer();
+    // Other tabs would keep showing the previous account.
+    if (result) try { localStorage.setItem("lms.account", String(Date.now())); } catch { /* Not shared. */ }
+  }
+  window.addEventListener("storage", (event) => { if (event.key === "lms.account") location.reload(); });
+
+  async function pickAccount() {
+    let data;
+    try {
+      const response = await fetch("/api/assistant/accounts");
+      if (!response.ok) throw new Error();
+      data = await response.json();
+    } catch { shell.warn("Chưa tải được danh sách tài khoản."); return; }
+    $("account-list").replaceChildren(...data.items.map((person) => {
+      const button = el("button", "accountRow");
+      const words = el("span", "profileDetails");
+      words.append(el("strong", "", person.name), el("span", "", person.role));
+      button.append(el("span", "profileAvatar", initials(person.name)), words);
+      if (person.context === data.current) {
+        button.setAttribute("aria-current", "true");
+        button.append(icon("check"));
+      }
+      button.addEventListener("click", () => switchTo(person));
+      return button;
+    }));
+    if (!$("account-dialog").open) $("account-dialog").showModal();
+  }
+  $("btn-account").addEventListener("click", pickAccount);
+
+  start();
+  fetch("/api/assistant/me").then(async (response) => {
+    if (response.status === 401) {  // The chosen account expired or was closed.
+      $("profile-name").textContent = "Chọn tài khoản";
+      $("btn-account").disabled = false;
+      await pickAccount();
+      return;
+    }
+    if (!response.ok) throw new Error();
+    await enter(await response.json());
   }).catch(() => {
     $("profile-name").textContent = "Chưa kết nối được";
     shell.warn("Chưa mở được trợ lý. Bạn thử tải lại trang nhé.");
