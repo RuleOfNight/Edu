@@ -70,6 +70,14 @@ class WidgetAppTests(TestCase):
         self.assertEqual({s[0] for s in self.seen}, {'gv_thilan'})
         self.assertTrue(all(s[2] is widget_app.console.app and s[3] is False for s in self.seen))
 
+    def test_columns_have_vietnamese_names(self):
+        for column, given, shown in (
+                ('so_lop', None, 'Số lớp'), ('hs', None, 'Học sinh'), ('tong_hs', None, 'Tổng học sinh'),
+                ('so_dong', 'So dong', 'Số dòng'), ('so_hoc_sinh', None, 'Số học sinh'),
+                ('so_duoi_5', None, 'Số dưới 5'), ('diem_ck_tb', None, 'Điểm cuối kỳ trung bình'),
+                ('tb_ck', 'Điểm TB cuối kỳ', 'Điểm TB cuối kỳ'), ('hs_nam', None, 'Hs nam'), ('school_name', None, 'Cơ sở')):
+            self.assertEqual(widget_app._label(column, given), shown)
+
     def test_check_totals_are_not_shown_next_to_a_list(self):
         listed = dict(rows=[dict(lop='A', hs=1), dict(lop='B', hs=2)])
         totals = dict(rows=[dict(nam=2026, tong=3)])

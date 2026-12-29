@@ -12,6 +12,8 @@ window.COLUMN_LABELS = {
   "student_name": "Học sinh / SV",
   "student_display_tag": "Mã định danh",
   "so_hs": "Sĩ số",
+  "hs": "Học sinh",
+  "n": "Số lượng",
   "student_count": "Sĩ số",
   "tx_avg": "ĐTB TX",
   "gk": "Điểm GK",

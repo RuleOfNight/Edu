@@ -31,6 +31,19 @@ PAGES = BASE_DIR / 'web'
 LABELS = json.loads((PAGES / 'column-labels.js').read_text(encoding='utf-8').split('=', 1)[1].strip().rstrip(';'))
 # A name next to its ID says enough. Flags such as is_missing_ck are for the model.
 NAMED = ('classroom', 'subject', 'school', 'student', 'program')
+# Words the model uses in SQL aliases, which are always written without accents. Ambiguous ones
+# such as nam (year or male) are left out, and one unknown word leaves the alias as it is.
+WORDS = {
+    'co so': 'cơ sở', 'nam hoc': 'năm học', 'hoc ky': 'học kỳ', 'hoc sinh': 'học sinh', 'sinh vien': 'sinh viên',
+    'si so': 'sĩ số', 'giao vien': 'giáo viên', 'cap hoc': 'cấp học', 'trung binh': 'trung bình', 'cuoi ky': 'cuối kỳ',
+    'giua ky': 'giữa kỳ', 'ty le': 'tỷ lệ', 'ti le': 'tỷ lệ', 'xep loai': 'xếp loại', 'xep hang': 'xếp hạng',
+    'thap nhat': 'thấp nhất', 'cao nhat': 'cao nhất', 'so luong': 'số lượng', 'chenh lech': 'chênh lệch',
+    'so': 'số', 'tong': 'tổng', 'hs': 'học sinh', 'sv': 'sinh viên', 'gv': 'giáo viên', 'lop': 'lớp', 'khoi': 'khối',
+    'mon': 'môn', 'truong': 'trường', 'dong': 'dòng', 'bai': 'bài', 'diem': 'điểm', 'tb': 'trung bình',
+    'dtb': 'điểm trung bình', 'ck': 'cuối kỳ', 'gk': 'giữa kỳ', 'tx': 'thường xuyên', 'hk': 'học kỳ',
+    'duoi': 'dưới', 'tren': 'trên', 'tu': 'từ', 'thieu': 'thiếu', 'chua': 'chưa', 'ten': 'tên', 'hang': 'hạng',
+}
+_WORD = re.compile('|'.join(sorted(WORDS, key=len, reverse=True)) + r'|\d+')
 # Averages and exam marks out of ten. The full page draws a bar next to them.
 SCORES = {'tx_avg', 'gk', 'ck', 'term_avg', 'dtb_gk', 'dtb_ck', 'avg_ck', 'ck_min', 'min_ck', 'ck_max'}
 # The page shares its look with the console, but only these files are published.
@@ -72,6 +85,18 @@ async def invalid(_request, _error):
     return JSONResponse({'detail': 'Yêu cầu không hợp lệ.'}, 422)
 
 
+def _label(column, given=None):
+    plain = column.replace('_', ' ').strip().lower()
+    # A label that only repeats the alias, still without accents, is no label.
+    if given and given.strip().lower() not in (plain, column.lower()):
+        return given
+    if column in LABELS:
+        return LABELS[column]
+    if re.fullmatch(rf'(?:{_WORD.pattern})(?: (?:{_WORD.pattern}))*', plain):
+        plain = re.sub(rf'\b(?:{_WORD.pattern})\b', lambda m: WORDS.get(m[0], m[0]), plain)
+    return plain[:1].upper() + plain[1:]
+
+
 def _table(table):
     rows = table['rows']
     names = list(table.get('columns') or rows[0])
@@ -96,7 +121,7 @@ def _table(table):
             return f'{value:.{digits[column]}f}'.replace('.', ',')
         return json.dumps(value, ensure_ascii=False, default=str) if isinstance(value, (dict, list)) else str(value)
 
-    return dict(columns=[labels.get(c) or LABELS.get(c) or c.replace('_', ' ').capitalize() for c in names],
+    return dict(columns=[_label(c, labels.get(c)) for c in names],
                 rows=[[text(c, r.get(c)) for c in names] for r in rows],
                 scores=[i for i, c in enumerate(names) if c in SCORES])
 
