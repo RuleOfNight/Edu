@@ -2,16 +2,54 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from time import perf_counter
 from fastapi import HTTPException
 from jsonschema import ValidationError, validate
 from backend.mcp_middleware.schema_session import SchemaSession
 from .providers import run_model, _safe_emit
-from . import knowledge
+from . import knowledge, progress
 from .report_tables import display_tables, displayable, preview_payload
 from .report_summary import FINISH
 from .tool_catalog import advertised, search
+
+
+class PublicProgress:
+    """One request's progress-only channel. Never copy tool payloads into an event."""
+
+    def __init__(self, emit, api_key=''):
+        self.emit = emit
+        self.api_key = api_key
+        self.labels = {}
+        self.last = None
+
+    async def __call__(self, kind, data, *, private=False):
+        if not self.emit or kind != 'thinking_step' or not isinstance(data, dict):
+            return
+        step, status = data.get('step_id'), data.get('status')
+        if not isinstance(step, str) or status not in ('running', 'done', 'error'):
+            return
+        if step == 'ingress':
+            label = 'Mình đang kiểm tra phạm vi dữ liệu bạn được xem.'
+        elif step == 'resp_cache':
+            label = 'Mình đã dùng lại câu trả lời trong phiên này.'
+        elif not private and data.get('public') is True and re.fullmatch(r'model|finish|mcp_[1-9][0-9]{0,2}', step):
+            label = progress.clean(data.get('label'))
+        else:
+            return
+        if not label or (self.api_key and any(self.api_key in field for field in (step, status, label))):
+            return
+        # Only a valid update may close an earlier public action.
+        if status != 'running':
+            label = self.labels.get(step, label)
+        item = dict(step_id=step, status=status, label=label)
+        if item == self.last:
+            return
+        self.last = item
+        if step != 'model':
+            self.labels[step] = label
+        await _safe_emit(self.emit, kind, item)
 
 
 class _NoCapture:
@@ -64,7 +102,7 @@ def _decode(response):
     return value if isinstance(value, dict) else {'result': value}
 
 
-async def ask_application(client, message, *, model, context='', history=(), emit=None,
+async def ask_application(client, message, *, model, context='', history=(), emit=None, activity=None,
                           preview_rows=None, authorize=None, catalog_chars=4000, history_chars=900):
     """Use a trusted server-side session. Identity and permissions come from its host."""
     if preview_rows is not None and (type(preview_rows) is not int or preview_rows < 0):
@@ -88,11 +126,14 @@ async def ask_application(client, message, *, model, context='', history=(), emi
     if recent and recent[0]['role'] == 'assistant':
         recent.pop(0)
 
+    activity = activity or PublicProgress(emit, model.get('api_key'))
+    private = any((item.get('meta') or {}).get('used_documents') for item in recent)
+
     async def public_event(kind, data):
-        if kind == 'thinking_step':
-            await _safe_emit(emit, kind, data)
+        await activity(kind, data, private=private)
 
     async def invoke(name, args, number):
+        nonlocal private
         if lazy:
             invalid = dict(tool_name=name, step=number, is_error=True, structured=None,
                            error_message='Invalid catalog request.', arguments={})
@@ -105,8 +146,6 @@ async def ask_application(client, message, *, model, context='', history=(), emi
                 return dict(invalid, is_error=False, structured=search(specs, args, catalog_chars))
             name, args = args['name'], args['arguments']
         spec = specs.get(name)
-        label = (spec or {}).get('description') or name
-        start = perf_counter()
         data, error = None, 'Tool is unavailable for this session.'
         if spec and isinstance(args, dict):
             try:
@@ -115,14 +154,12 @@ async def ask_application(client, message, *, model, context='', history=(), emi
                 error = 'Invalid arguments. Check the supplied input schema.'
             else:
                 if authorize is None or await authorize(name, args):
-                    await _safe_emit(emit, 'thinking_step', dict(step_id=f'mcp_{number}', label=label, status='running'))
+                    if name == 'search_documents':
+                        private = True
                     result = await client.call_tool(name, arguments=args)
                     data, error = _decode(result), 'Operation failed. Do not claim success.'
                 else:
                     error = 'Not authorized. Stop this action.'
-        elapsed = round((perf_counter()-start)*1000, 2)
-        await _safe_emit(emit, 'thinking_step', dict(step_id=f'mcp_{number}', label=label,
-                         status='done' if data is not None else 'error', ms=elapsed))
         return dict(tool_name=name, step=number, structured=data, is_error=data is None,
                     error_message=error if data is None else '', arguments=args)
 

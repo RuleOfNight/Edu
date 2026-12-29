@@ -22,7 +22,8 @@ from uuid import uuid4
 import httpx
 import yaml
 
-from backend.config import DATA_DIR, PERSONA_BY_USERNAME
+from backend.school_accounts import accounts
+from backend.config import DATA_DIR
 
 CASES = Path(__file__).with_name('cases.yaml')
 KINDS = ('numbers', 'names', 'refuses', 'says', 'asks')
@@ -38,7 +39,7 @@ def load_cases(text=None):
     cases = yaml.safe_load(text or CASES.read_text('utf8'))['cases']
     for case in cases:
         kinds = [k for k in KINDS if k in case]
-        if len(kinds) != 1 or set(case) != {'id', 'as', 'ask', kinds[0]} or case['as'] not in PERSONA_BY_USERNAME:
+        if len(kinds) != 1 or set(case) != {'id', 'as', 'ask', kinds[0]} or not isinstance(case['as'], str) or not case['as']:
             raise ValueError(f'Invalid case: {case}')
         case.update(kind=kinds[0], ask=[case['ask']] if isinstance(case['ask'], str) else case['ask'])
     if len({c['id'] for c in cases}) != len(cases):
@@ -161,8 +162,11 @@ def main():
         parser.error('Đặt khóa vào biến môi trường EVAL_API_KEY, hoặc dùng --check.')
 
     ready, results = [], []
+    active = accounts()
     for case in cases:
         try:
+            if case['as'] not in active:
+                raise ValueError('Tài khoản không hoạt động.')
             ready.append((case, case['given'] if 'given' in case else expected_of(case, database)))
         except Exception as error:
             results.append(dict(id=case['id'], ok=False, why=f'Đáp án lỗi: {error}'))

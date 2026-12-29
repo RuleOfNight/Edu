@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import httpx
 
+from backend.school_fixtures import fake_directory
 from backend.app import app
 from backend.company_docs import CompanyDocuments
 from backend.config import verify_app_jwt
@@ -21,6 +22,7 @@ SAVE = {**PERSONA, 'name': 'Chính sách.md', 'text': 'Thời hạn 12 ngày.'}
 
 class DocumentRoutes(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        fake_directory(self)
         self.client = self._client()
         mock = patch('backend.document_routes.documents')
         self.store = mock.start()
@@ -113,7 +115,7 @@ class DocumentRoutes(IsolatedAsyncioTestCase):
         remote = 'http://example.invalid'
         for client, origin in ((self._client(url=remote), remote), (self._client(peer='192.0.2.3'), BASE)):
             status = await client.get(URL, params=PERSONA)
-            self.assertFalse(status.json()['editable'])
+            self.assertEqual(status.status_code, 403)
             result = await client.post(URL + '/save', headers={'Origin': origin}, json=SAVE)
             self.assertEqual(result.status_code, 403)
         for username in ('gv_thilan', 'gv_bikhoa', 'bad-name'):

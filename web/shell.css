@@ -320,7 +320,10 @@ body:not(.withRail) :is(.chatRail, .railShade, .threadHeading) {
 }
 .thinkLine {
   width: fit-content;
+  max-width: 100%;
   margin: 4px 0 12px;
+  padding: 6px 0;
+  line-height: 1.5;
   font-size: 14px;
   font-weight: 500;
   color: transparent;
@@ -334,11 +337,14 @@ body:not(.withRail) :is(.chatRail, .railShade, .threadHeading) {
   background-clip: text;
   animation: stepSweep 1.8s linear infinite;
 }
-.debug .thinkLine {
+/* Show one live sentence in chat and the full live timeline in Debug. */
+body:not(.debug) .thoughts.live,
+.debug .thinkLine:has(+ .thoughts:not([hidden])) {
   display: none;
 }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .thinkLine {
+    animation: none;
     color: var(--muted);
     background: none;
   }

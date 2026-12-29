@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from assistant_core.schema_import import inspect_schema
 from backend.company_docs import CompanyDocuments
-from backend.config import PERSONA_BY_USERNAME
+from backend.school_fixtures import fixture_account, fake_directory
 from backend.local_chat import local_reply
 from backend.mcp_middleware.schema_reader import demo_schema, get_reader
 
@@ -19,6 +19,7 @@ SCHOOL = 'Thời hạn nộp đơn phúc khảo là bao lâu?'
 
 class LocalChatTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.accounts = fake_directory(self)
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
@@ -34,7 +35,7 @@ class LocalChatTests(unittest.IsolatedAsyncioTestCase):
         self.policy = self.root / 'retail' / 'doi-tra.md'
         self.policy.parent.mkdir()
         self.policy.write_text('Thời hạn đổi trả là 13 ngày.', encoding='utf8')
-        self.persona = PERSONA_BY_USERNAME['gv_thilan']
+        self.persona = self.accounts['gv_thilan']
         self.catalog = inspect_schema(demo_schema()['sql'], 'sqlite')
         self.reader = get_reader(self.catalog, self.persona)
         self.retail = dict(kind='data', catalog=self.catalog, subject=None)

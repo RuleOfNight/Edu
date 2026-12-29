@@ -52,7 +52,7 @@ def finish_turn(calls, steps, usage, *, last=False, truncated=False):
             body = json.loads(body)
         except ValueError:
             body = None
-    if isinstance(body, dict) and set(body) - {'choices'} == {'answer', 'tables'} and not truncated:
+    if isinstance(body, dict) and set(body) - {'choices', 'progress'} == {'answer', 'tables'} and not truncated:
         answer, ids, choices = body['answer'], body['tables'], body.get('choices') or []
         review = REVIEW.get()
         if (isinstance(answer, str) and answer.strip() and not re.search(r'(?m)^ *\|? *:?-{2,}:? *\|', answer)

@@ -1,5 +1,5 @@
 """
-Middleware Step 4 (`ch_executor.py`) — `mcp_query_views` Execution, `scope_fingerprint` Cache,
+Middleware Step 4 (`ch_executor.py`) — `mcp_query_views` execution with native RLS,
 Runtime Egress PII DLP, Fake-Tag-Stripping Spotlighting & Dual-Branch Split (`<=200` UI vs `<=50` LLM).
 """
 
@@ -13,7 +13,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from cachetools import TTLCache
 
 from backend.analytics_engine import AccessDeniedError, ClickHouseAllInEngine, engine as default_engine
 from backend.config import CLICKHOUSE_QUERY_RUNNER_USER, generate_spotlight_nonce
@@ -27,7 +26,6 @@ VN_TZ = timezone(timedelta(hours=7))
 MAX_UI_TABLE_ROWS = 200
 MAX_LLM_PREVIEW_ROWS = 50
 
-_QUERY_CACHE: TTLCache = TTLCache(maxsize=256, ttl=15)
 
 # Runtime Egress PII DLP detectors (last line of defense before leaving Middleware!)
 EGRESS_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
@@ -44,17 +42,9 @@ INJECTION_PATTERN_RE = re.compile(
 )
 
 
-def invalidate_query_cache() -> None:
-    _QUERY_CACHE.clear()
-
-
 def get_cache_stats() -> dict[str, Any]:
-    return {
-        "ttl_seconds": 15,
-        "maxsize": _QUERY_CACHE.maxsize,
-        "currsize": len(_QUERY_CACHE),
-        "key_binds_scope_fingerprint": True,
-    }
+    # Every data query must reach the row policy. Only identity and grants are cached.
+    return {'ttl_seconds': 0, 'maxsize': 0, 'currsize': 0, 'key_binds_scope_fingerprint': True}
 
 
 def apply_egress_pii_dlp(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -232,44 +222,6 @@ def execute_rewritten_query(
     )
     cache_key = hashlib.sha256(key_blob.encode("utf-8")).hexdigest()[:24]
 
-    cached = _QUERY_CACHE.get(cache_key)
-    if cached is not None:
-        duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        clean_ui_rows = cached["clean_ui_rows"]
-        dlp_alerts = cached["dlp_alerts"]
-        llm_rows, spotlight_tag, injection_alerts, split_meta = apply_spotlighting_and_preview_split(clean_ui_rows)
-        audit_id = record_audit_event(
-            scope=scope,
-            tool_name="query_data",
-            status="CACHE_HIT",
-            raw_sql=raw_sql,
-            compiled_sql=rewrite.compiled_sql_clickhouse,
-            duration_ms=duration_ms,
-            row_count=len(clean_ui_rows),
-            cache_hit=True,
-            dlp_redactions=len(dlp_alerts),
-            scope_notice=rewrite.scope_notice,
-            target_engine=eng,
-        )
-        return {
-            "audit_id": audit_id,
-            "cache_hit": True,
-            "cache_key": cache_key,
-            "cache_ttl_seconds": 15,
-            "engine_mode": cached["engine_mode"],
-            "db_user": cached["db_user"],
-            "columns": cached["columns"],
-            "source_notes": cached["source_notes"],
-            "rows": clean_ui_rows,
-            "llm_rows": llm_rows,
-            "row_count": len(clean_ui_rows),
-            "spotlight_tag": spotlight_tag,
-            "injection_alerts": injection_alerts,
-            "dlp_alerts": dlp_alerts,
-            "branch_split": split_meta,
-            "duration_ms": duration_ms,
-        }
-
     for probe in rewrite.join_probes:
         from .join_checks import unsafe_join
         try:
@@ -327,15 +279,6 @@ def execute_rewritten_query(
     source_notes = read_sources(
         rewrite.source_probes, lambda sql: eng.execute_as_query_runner(sql, rewrite.bound_params, scope=scope))
 
-    _QUERY_CACHE[cache_key] = {
-        "source_notes": source_notes,
-        "columns": db_res["columns"],
-        "clean_ui_rows": clean_ui_rows,
-        "dlp_alerts": dlp_alerts,
-        "engine_mode": db_res["engine_mode"],
-        "db_user": db_res["db_user"],
-    }
-
     llm_rows, spotlight_tag, injection_alerts, split_meta = apply_spotlighting_and_preview_split(clean_ui_rows)
     duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -357,7 +300,7 @@ def execute_rewritten_query(
         "audit_id": audit_id,
         "cache_hit": False,
         "cache_key": cache_key,
-        "cache_ttl_seconds": 15,
+        "cache_ttl_seconds": 0,
         "engine_mode": db_res["engine_mode"],
         "db_user": db_res["db_user"],
         "columns": db_res["columns"],

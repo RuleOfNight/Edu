@@ -7,7 +7,8 @@
   let SESSION_API_KEY = ""; // Strictly RAM only — gone on reload or Clear!
   let bootstrapData = null;
   const resume = getLiveBinding();
-  let currentPersona = resume?.persona || "gv_thilan";
+  let currentPersona = resume?.persona || "";
+  let historyKey = "";
   let sessionId = "";
   let turns = []; // What the open chat shows, saved so it can be drawn again.
   let prompts = [];
@@ -16,7 +17,7 @@
   let activeTraceId = null;
   let wireLogs = [];
   let activeStream = null;
-  let schema = resume ? { ...resume, kind: "live", label: "Kết nối DB", questions: [], issue: "Đang kiểm tra kết nối DB…" } : null;
+  let schema = resume ? { ...resume, kind: "live", label: "ClickHouse", questions: [], issue: "Đang kiểm tra kết nối ClickHouse…" } : null;
   const documents = createDocumentLibrary();
   let compactJsonLogs = true;
 
@@ -24,6 +25,7 @@
   let currentDbTier = "ai_core";
   let currentDbTable = null;
   let currentDbPayload = null;
+  let dbRequest = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -487,8 +489,20 @@
   // =========================================================================
   const simulationLinks = [...document.querySelectorAll(".simulation-nav a")];
   const liveTabs = [...document.querySelectorAll(".main-tabbar .tab-btn")];
-  function selectLiveTab(target) {
-    if (schema?.kind === "live") target = "chat";
+  const permissions = window.createPermissionsPanel({ $, el: shell.el, icon: shell.icon });
+  const schoolSource = () => !schema || (schema.kind === "school" && !!schema.schema_id && !schema.issue);
+  function syncPermissions(section) {
+    const active = schoolSource() && shell.debug && !$("split-workspace").hidden
+      && $("tab-permissions").classList.contains("active");
+    $("db-permission-link").hidden = !schoolSource() || currentDbTier !== "ai_core";
+    $("db-source-link").hidden = !schoolSource();
+    permissions.show(active, currentPersona, schema?.schema_id, section);
+  }
+  window.addEventListener("pagehide", () => permissions.show(false));
+  window.addEventListener("pageshow", () => syncPermissions());
+  function selectLiveTab(target, permissionSection) {
+    if (schema?.kind === "live" || (target === "permissions" && !schoolSource())) target = "chat";
+    if (target === "permissions" && $("split-workspace").classList.contains("logs-zoomed")) $("btn-zoom-logs").click();
     liveTabs.forEach((button) => {
       const active = button.dataset.tab === target;
       button.classList.toggle("active", active);
@@ -496,14 +510,15 @@
       $("tab-" + button.dataset.tab).classList.toggle("active", active);
     });
     documents.show(target === "documents" && !$("split-workspace").hidden);
+    syncPermissions(permissionSection);
     if (target === "database" && !currentDbTable) loadDbTier(currentDbTier);
     if (target === "reviews") feedback.load();
     updateView();
   }
-  function openTab(target) {
+  function openTab(target, permissionSection) {
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
     showWorkspace();
-    selectLiveTab(target);
+    selectLiveTab(target, permissionSection);
   }
   function openChat() { openTab("chat"); }
   liveTabs.forEach((button) => button.addEventListener("click", () => openTab(button.dataset.tab)));
@@ -531,7 +546,8 @@
       return;
     }
     // A direct link to a technical page turns the technical view on for this visit.
-    if (mode !== "chat" && !shell.debug) shell.setDebug(true, false);
+    const permissionsLink = location.hash === "#permissions" && schoolSource();
+    if ((mode !== "chat" || permissionsLink) && !shell.debug) shell.setDebug(true, false);
     document.querySelectorAll(".workspace-nav a").forEach((link) => {
       if (link.dataset.workspace === mode) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
@@ -552,9 +568,12 @@
       $("open-simulation").href = example.dataset.src;
     } else if (mode === "schema") {
       document.dispatchEvent(new CustomEvent("mcp-schema-open"));
+    } else if (permissionsLink) {
+      selectLiveTab("permissions");
     } else if (location.hash === "#chat") {
       selectLiveTab("chat");
     }
+    syncPermissions();
     updateView();
   }
   window.addEventListener("hashchange", showWorkspace);
@@ -567,26 +586,12 @@
   // =========================================================================
   // PERSONAS & QUICK PROMPTS
   // =========================================================================
-  const QUICK_PROMPTS_BY_ROLE = {
-    gv_thilan: [
-      { label: "📊 Điểm CK1 Toán 10A2 & HS tụt điểm", text: "Thống kê điểm cuối kỳ 1 môn Toán Song ngữ lớp 10A2 và tìm các học sinh tụt điểm mạnh so với giữa kỳ" },
-      { label: "🚫 Hỏi Vật lý 10A2 (Ngoài quyền)", text: "Cho tôi xem điểm môn Vật lý lớp 10A2 học kỳ 1" },
-      { label: "🚫 Hỏi Chuyên cần (Ngoài phạm vi)", text: "Tháng này lớp 10A2 có học sinh nào nghỉ học nhiều nhất?" },
-      { label: "📘 Quyền của tôi", text: "Tôi đang được phân công quản lý những lớp và môn nào?" },
-    ],
-    gd_minhtri: [
-      { label: "🔀 Tìm 'Văn An' (Gỡ trùng liên cấp)", text: "Tìm thông tin học sinh hoặc sinh viên tên Văn An" },
-      { label: "🎓 SV104 + Quy chế học lại ĐH", text: "Xem bảng điểm sv104 cntt501 và tra quy chế học lại bậc Đại học xem môn nào phải học lại" },
-      { label: "🏫 So sánh ĐTB khối 5 các cơ sở", text: "So sánh điểm trung bình cuối kỳ 1 khối 5 giữa các cơ sở trường" },
-      { label: "🚫 Hỏi Học phí (Ngoài phạm vi)", text: "Tổng hợp công nợ học phí tháng này của toàn hệ thống" },
-    ],
-    default: [
+  const QUICK_PROMPTS = [
       { label: "📘 Phạm vi phân quyền", text: "Tôi có quyền xem dữ liệu của những trường, lớp và môn nào?" },
       { label: "📊 Tiến độ nhập điểm", text: "Kiểm tra tiến độ nhập điểm và các lớp còn thiếu cột điểm thường xuyên" },
       { label: "📖 Tra quy chế học vụ", text: "Tra quy chế ngưỡng điểm đạt và cảnh báo học vụ áp dụng cho phạm vi của tôi" },
       { label: "🚫 Hỏi Điểm danh (Ngoài phạm vi)", text: "Lớp tôi tuần này ai đi học muộn nhiều nhất?" },
-    ],
-  };
+  ];
 
   function renderPersonaBanner() {
     if (!bootstrapData) return;
@@ -606,7 +611,7 @@
       ? `ClickHouse · ${bootstrapData.mcp_tools_spec.length} công cụ MCP · ${bootstrapData.engine?.host || "máy cục bộ"}`
       : schema.issue ? "Cần kết nối lại schema" : schema.label;
     $("persona-summary").innerHTML = `<b>${escapeHtml(p.full_name)}</b> (${escapeHtml(p.role_label)})` +
-      (showSchool ? ` · ${escapeHtml(p.rbac_note)}` : "");
+      (showSchool ? ` · ${escapeHtml(p.school_year_label)}` : "");
 
     prompts = [];
     if (!schema?.issue) {
@@ -616,12 +621,7 @@
           { label: "Số học sinh", text: "Có bao nhiêu học sinh?" },
           { label: "Số học sinh và hạn phúc khảo", text: "Có bao nhiêu học sinh và thời hạn nộp đơn phúc khảo là bao lâu?" },
         );
-        if (!schema && SESSION_API_KEY) prompts.push(...(QUICK_PROMPTS_BY_ROLE[p.username] || QUICK_PROMPTS_BY_ROLE.default));
-      } else if (schema.kind === "data" && schema.connected && /bán lẻ|bán hàng|retail/i.test(schema.label)) {
-        prompts.push(
-          { label: "Thời hạn đổi trả", text: "Thời hạn đổi trả là bao lâu?" },
-          { label: "Doanh thu và hạn đổi trả", text: "Tổng doanh thu theo chi nhánh và thời hạn đổi trả là bao lâu?" },
-        );
+        if (!schema && SESSION_API_KEY) prompts.push(...QUICK_PROMPTS);
       }
       if (schema) {
         const questions = [...schema.questions];
@@ -658,13 +658,13 @@
   function introText() {
     if (schema) return schema.label;
     const p = bootstrapData?.personas.find((x) => x.username === currentPersona);
-    return p ? `${p.full_name}, ${p.role_label}. Dữ liệu mô phỏng.` : "";
+    return p ? `${p.full_name}, ${p.role_label} · ${p.school_year_label}` : "";
   }
   function welcomeHtml() {
-    const hint = !schema ? "" : schema.issue ? 'Mở <a href="#schema">Schema</a> để kiểm tra kết nối hoặc chọn nguồn.'
-      : schema.kind === "live" ? "Câu hỏi chạy theo quyền của tài khoản DB."
-      : schema.connected ? "Hỏi về bảng, số liệu hoặc tài liệu của nguồn đang chọn."
-      : "DDL chỉ mô tả bảng, cột và khóa ngoại. Nguồn này không có bản ghi hoặc tài liệu đi kèm.";
+    const hint = !schema ? "" : schema.issue ? 'Mở <a href="#schema">Schema</a> để kiểm tra kết nối ClickHouse.'
+      : schema.kind === "live" ? "Câu hỏi chạy theo quyền của tài khoản ClickHouse."
+      : schema.connected ? "Hỏi về bảng, số liệu hoặc tài liệu của cơ sở dữ liệu ClickHouse đang chọn."
+      : "DDL chỉ mô tả cấu trúc ClickHouse. Không có bản ghi hoặc tài liệu đi kèm.";
     return `<div class="intro">
       <canvas class="halo" aria-hidden="true"></canvas>
       <h1><span class="introTitle">${schema ? "Dữ liệu" : "Học vụ"}</span><span class="introAsk">Bạn muốn biết gì?</span></h1>
@@ -674,7 +674,7 @@
   }
 
   function updateComposer() {
-    const blocked = !!schema?.issue;
+    const blocked = !!schema?.issue || !currentPersona;
     const input = $("chat-input");
     const busy = !!activeStream;
     suggestion = blocked || busy ? "" : prompts.find((item) => !turns.some((turn) => turn.question === item.text))?.text || "";
@@ -690,14 +690,16 @@
 
   function renderSource() {
     const live = schema?.kind === "live";
-    const label = live ? `${schema.label} · ${schema.table_count} bảng · ${schema.fk_count} khóa ngoại`
+    const label = live ? `${schema.label} · ${schema.table_count} bảng`
       : schema ? `${schema.label} · ${schema.connected ? "Có dữ liệu" : "Chỉ cấu trúc"}` : "Học vụ · ClickHouse";
     // The other tabs operate on the school demo or its document library.
     for (const button of liveTabs) if (button.dataset.tab !== "reviews") button.hidden = live && button.dataset.tab !== "chat";
-    if (live && !$("tab-chat").classList.contains("active")) selectLiveTab("chat");
+    document.querySelector('[data-tab="permissions"]').hidden = !schoolSource();
+    if ((live && !$("tab-chat").classList.contains("active")) || (!schoolSource() && $("tab-permissions").classList.contains("active"))) selectLiveTab("chat");
+    syncPermissions();
     $("chat-source-bar").classList.toggle("blocked", !!schema?.issue);
     $("chat-source-bar").classList.toggle("debugOnly", !schema);
-    const unsaved = "Chat với nguồn dữ liệu khác không được lưu.";
+    const unsaved = "Cuộc trò chuyện theo schema đã chọn không được lưu.";
     if (schema) shell.warn(unsaved);
     else if (shell.notice === unsaved) shell.warn("");
     $("chat-source").textContent = `Nguồn · ${schema?.issue || label}`;
@@ -724,7 +726,8 @@
   }
 
   // Saved chats always belong to the school data.
-  function openThread(thread) {
+  async function openThread(thread) {
+    if (!await verifyHistory(thread.owner)) return;
     if (schema && !documents.canLeave()) return;
     schema = null;
     startSession();
@@ -745,22 +748,54 @@
   }
 
   function saveTurn(turn, session, persona) {
+    if (!historyKey || persona !== currentPersona) return;
     const before = shell.find(session);
     shell.save({
-      id: session, owner: persona, updated: Date.now(),
+      id: session, owner: historyKey, updated: Date.now(),
       title: before?.title || turn.question.replace(/\s+/g, " ").slice(0, 120),
       turns: [...(before?.turns || []), turn],
     });
   }
 
-  async function loadHistory() {
-    const last = await shell.setOwner(currentPersona);
-    if (last && last.owner === currentPersona && !schema && !turns.length && !activeStream && !$("chat-input").value) openThread(last);
+  let historyRequest = 0;
+  async function verifyHistory(expected = "") {
+    const ticket = ++historyRequest;
+    const persona = currentPersona;
+    let key = "";
+    try {
+      const response = await fetch(`/api/school-session?persona=${encodeURIComponent(persona)}`, {cache: "no-store"});
+      if (response.ok) {
+        const current = await response.json();
+        if (ticket !== historyRequest || persona !== currentPersona) return false;
+        if (current.username === persona) {
+          key = current.history_key;
+          Object.assign(bootstrapData.personas.find(p => p.username === persona), current);
+          renderPersonaBanner();
+        }
+      }
+    } catch { /* No verified history while the server is unreachable. */ }
+    if (ticket !== historyRequest || persona !== currentPersona) return false;
+    if (historyKey && historyKey !== key && !schema) startSession();
+    historyKey = key;
+    const last = await shell.setOwner(key);
+    if (ticket !== historyRequest || persona !== currentPersona) return false;
+    if (!expected && last && last.owner === key && !schema && !turns.length && !activeStream && !$("chat-input").value
+        && !$("tab-permissions").classList.contains("active") && location.hash !== "#permissions") openThread(last);
+    return !!key && (!expected || key === expected);
   }
+
+  function loadHistory() {
+    historyKey = "";
+    shell.setOwner("");
+    if (!schema) verifyHistory();
+  }
+  window.addEventListener("focus", () => {
+    if (currentPersona && !schema && !activeStream) verifyHistory(historyKey);
+  });
 
   // A stale binding stays blocked until the user explicitly reconnects or chooses school data.
   function invalidateSchema(issue) {
-    if (schema?.kind === "live") schema = { kind: "live", label: "Chưa kết nối DB", questions: [], issue };
+    if (schema?.kind === "live") schema = { kind: "live", label: "Chưa kết nối ClickHouse", questions: [], issue };
     else if (schema) schema = { label: schema.label, questions: [], issue };
   }
   document.addEventListener("mcp-schema-invalid", () => {
@@ -772,12 +807,10 @@
     return {
       schema_id: detail.schema_id,
       kind: detail.kind,
-      dialect: detail.dialect,
       connected: detail.connected === true,
-      label: (!detail.connected && detail.sourceName) || detail.source_label || detail.dialect || "Schema SQL",
+      label: (!detail.connected && detail.sourceName) || detail.source_label || "ClickHouse",
       questions: stringList(detail.questions),
       table_count: detail.table_count,
-      fk_count: detail.fk_count,
     };
   }
   document.addEventListener("mcp-schema-active", ({ detail }) => {
@@ -803,7 +836,7 @@
   });
   document.addEventListener("mcp-live-closed", ({ detail }) => {
     if (!matchesLive(detail)) return;
-    schema = { kind: "live", label: "Chưa kết nối DB", issue: detail.issue || "Đã ngắt kết nối DB. Hãy chọn nguồn.", questions: [] };
+    schema = { kind: "live", label: "Chưa kết nối ClickHouse", issue: detail.issue || "Đã ngắt kết nối ClickHouse. Hãy kết nối lại hoặc về Học vụ.", questions: [] };
     startSession();
   });
   $("chat-school").addEventListener("click", () => {
@@ -956,7 +989,7 @@
   // Averages and exam marks out of ten also get a bar.
   const SCORE_COLS = new Set(["tx_avg", "gk", "ck", "term_avg", "dtb_gk", "dtb_ck", "avg_ck", "ck_min", "min_ck", "ck_max"]);
 
-  function buildTable(pt, { generic, dialect, open }) {
+  function buildTable(pt, { generic, open }) {
     const allCols = pt.columns && pt.columns.length ? pt.columns : Object.keys(pt.rows[0]);
     const aiLabels = pt.column_labels && typeof pt.column_labels === "object" ? pt.column_labels : {};
     const cols = generic ? allCols : schoolColumns(allCols, aiLabels, pt.rows);
@@ -980,9 +1013,7 @@
       }
       return cell;
     }));
-    const engine = generic
-      ? ({ sqlite: "SQLite", postgres: "PostgreSQL", mysql: "MySQL" }[dialect] || "MCP")
-      : pt.engine_mode || "ClickHouse";
+    const engine = pt.engine_mode || "ClickHouse";
     return window.createChatTable({
       title: pt.explanation || "Kết quả truy vấn", columns, rows, engine, open, count: pt.row_count ?? pt.rows.length,
     }, shell);
@@ -1003,6 +1034,8 @@
     log.scrollTop = Math.min(log.scrollHeight, top);
   }
 
+  const waitingLabel = "Đang chờ phản hồi";
+  let drawerId = 0;
   function createExchange(question) {
     const feed = $("chat-messages");
     feed.querySelector(".intro")?.remove();
@@ -1011,10 +1044,10 @@
       <div class="question"></div>
       <div class="reply">
         <strong>LMS AI</strong>
-        <div class="thinkLine" role="status">Đang xem câu hỏi</div>
-        <div class="thoughts live debugOnly" hidden>
-          <button type="button" aria-expanded="true"><span class="thoughtsTitle"></span></button>
-          <div class="stepDrawer"><ol class="stepList"></ol></div>
+        <div class="thinkLine" role="status" aria-atomic="true">${waitingLabel}</div>
+        <div class="thoughts live" hidden>
+          <button type="button" aria-expanded="true"><span class="thoughtsTitle">Các bước xử lý</span></button>
+          <div class="stepDrawer"><ol class="stepList" aria-label="Các bước xử lý"></ol></div>
         </div>
         <div class="answerText msg-answer"></div>
         <div class="msg-table-slot"></div>
@@ -1026,6 +1059,9 @@
     row.querySelector(".question").textContent = question;
     const thoughts = row.querySelector(".thoughts");
     const toggle = thoughts.querySelector("button");
+    const drawer = thoughts.querySelector(".stepDrawer");
+    drawer.id = `steps-${++drawerId}`;
+    toggle.setAttribute("aria-controls", drawer.id);
     toggle.append(shell.icon("chevron-down"));
     toggle.addEventListener("click", () => openThoughts(thoughts, !thoughts.classList.contains("open")));
     openThoughts(thoughts, true);
@@ -1060,21 +1096,37 @@
       (price ? `<span class="badge badge-blue" title="${escapeHtml(tip)}">${price}</span>` : '');
   }
 
+  function thinkingLabel(step, previous = "") {
+    // A status update can finish an existing step without supplying its label again.
+    if (previous && ["done", "error", "blocked"].includes(step.status)) return previous;
+    const label = typeof step.label === "string" ? step.label.trim().replace(/\s+/g, " ") : "";
+    // Older chats can contain raw tool arguments, names and permission counts.
+    if (step.step_id === "ingress" && step.ms != null) return "";
+    if (label.length > 140 || !/\p{L}/u.test(label) || /[{}[\]<>`_\d]|\b(?:select|from|sql|json|https?)\b/i.test(label)) return "";
+    return label;
+  }
+
   function upsertThinkingStep(row, step) {
     const box = row.querySelector(".thoughts");
-    const label = step.label || "Đang tra cứu";
-    if (step.status === "running") {
-      box.querySelector(".thoughtsTitle").textContent = label;
-      // The plain chat names only the lookups themselves.
-      if (/^mcp_/.test(step.step_id)) row.querySelector(".thinkLine").textContent = label;
-    }
-    if (step.step_id === "model" && step.status === "running") return;
-    box.hidden = false;
+    const id = step.step_id;
+    if (!id || step.public === false || !box.classList.contains("live")) return;
     const list = box.querySelector(".stepList");
-    let item = [...list.children].find((el) => el.dataset.step === step.step_id);
+    let item = [...list.children].find((el) => el.dataset.step === id);
+    const label = thinkingLabel(step, item?.querySelector(".stepText")?.textContent);
+    if (!label) return;
+    const line = row.querySelector(".thinkLine");
+    // A preview can be repeated verbatim when the complete tool call arrives.
+    if (step.status === "running" || (!item && step.status === "done")) {
+      if (line.textContent !== label) line.textContent = label;
+      box.querySelector(".thoughtsTitle").textContent = id === "model" ? label : "Các bước xử lý";
+    } else if (line.textContent === label) {
+      line.textContent = waitingLabel;
+    }
+    if (id === "model") return;
+    box.hidden = false;
     if (!item) {
       item = shell.el("li");
-      item.dataset.step = step.step_id;
+      item.dataset.step = id;
       list.append(item);
     }
     const stopped = ["error", "blocked"].includes(step.status);
@@ -1082,27 +1134,29 @@
     const duration = parseFloat(step.ms);
     const time = !Number.isFinite(duration) ? "" : duration >= 1000 ? (duration / 1000).toFixed(1) + " s" : Math.round(duration) + " ms";
     const mark = shell.el("span", "stepIcon");
-    mark.append(shell.icon(stopped ? "ban" : /^mcp_/.test(step.step_id) ? "database" : step.step_id === "ingress" ? "shield-check" : "text-search"));
+    const icon = id === "finish" ? "pen-line" : id === "ingress" ? "shield-check" : /^mcp_/.test(id) ? "database" : "text-search";
+    mark.append(shell.icon(stopped ? "ban" : icon));
     const text = shell.el("div");
     text.append(shell.el("span", "stepText", label));
-    if (step.detail) text.append(shell.el("small", "", step.detail));
-    item.replaceChildren(mark, text, shell.el("span", "stepTime", time));
+    if (stopped) text.append(shell.el("small", "stepStatus", step.status === "blocked" ? "Bị chặn" : "Gặp lỗi"));
+    if (step.detail) text.append(shell.el("small", "debugOnly", step.detail));
+    item.replaceChildren(mark, text, shell.el("span", "stepTime debugOnly", time));
   }
 
   function endActivity(row, total, failed = false) {
     const box = row.querySelector(".thoughts");
-    row.querySelector(".thinkLine").hidden = true;
     if (!box.classList.contains("live")) return;
     box.classList.remove("live");
+    row.querySelector(".thinkLine").hidden = true;
     box.querySelectorAll(".run").forEach((item) => { item.className = failed ? "stop" : ""; });
-    const warnings = box.querySelectorAll(".stop").length;
-    const queries = box.querySelectorAll('[data-step^="mcp_"]').length;
-    const parts = [failed ? "Đã dừng" : "Đã xử lý"];
-    if (queries) parts.push(queries + " lần tra cứu");
-    if (warnings) parts.push(warnings + " lần bị chặn hoặc lỗi");
-    if (total) parts.push((total / 1000).toFixed(1) + " giây");
-    box.querySelector(".thoughtsTitle").textContent = parts.join(" · ");
-    if (!failed) openThoughts(box, false);
+    let title = failed ? "Đã dừng" : "Đã xử lý";
+    const ms = parseFloat(total);
+    if (Number.isFinite(ms) && ms > 0) {
+      const duration = ms < 100 ? `${Math.ceil(ms)} ms` : `${(ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giây`;
+      title += (failed ? " sau " : " trong ") + duration;
+    }
+    box.querySelector(".thoughtsTitle").textContent = title;
+    openThoughts(box, false);
   }
 
   function stringList(values) {
@@ -1164,7 +1218,7 @@
         const list = (Array.isArray(data.tables) && data.tables.length ? data.tables : [data.primary_table])
           .filter((table) => table && Array.isArray(table.rows) && table.rows.length);
         tableSlot.replaceChildren(...list.map((table) => buildTable(table, {
-          open: list.length === 1, generic: binding && binding.kind !== "school", dialect: binding?.dialect,
+          open: list.length === 1, generic: binding && binding.kind !== "school",
         })));
       } else if (type === "answer" || type === "answer_delta") {
         text = type === "answer" ? data.answer || data.text || text : data.append ? text + (data.delta || "") : data.delta || "";
@@ -1225,7 +1279,7 @@
   }
 
   async function sendChatMessage(message, local) {
-    if (activeStream || !message.trim() || schema?.issue) return;
+    if (activeStream || !currentPersona || !message.trim() || schema?.issue) return;
     const controller = new AbortController();
     activeStream = controller;
     const binding = schema;
@@ -1265,14 +1319,30 @@
       return redact(value);
     }
     function keep(type, data) {
-      if (["thinking_step", "usage"].includes(type)) {
-        // Only the latest news about a step is worth keeping.
-        turn.events = turn.events.filter(([t, d]) => t !== type || d.step_id !== data.step_id);
+      if (type === "thinking_step") {
+        if (!data.step_id || data.step_id === "model" || data.public === false) return;
+        // Preserve first appearance order and the sentence if only the status changes.
+        const saved = turn.events.find(([t, d]) => t === type && d.step_id === data.step_id);
+        const label = thinkingLabel(data, saved?.[1].label);
+        if (!label) return;
+        data = { ...data, label };
+        if (saved) {
+          saved[1] = data;
+          return;
+        }
+      } else if (type === "usage") {
+        turn.events = turn.events.filter(([t]) => t !== type);
       } else if (!["table_ready", "thinking_done", "done", "error"].includes(type)) return;
       turn.events.push([type, data]);
     }
     function showChatError(status, text, invalidSession = false) {
       const error = { message: redact(text || "Không nhận được phản hồi từ máy chủ.") };
+      if (!binding && [403, 404, 409, 503].includes(status)) {
+        historyKey = "";
+        shell.setOwner("");
+        turns = [];
+        $("chat-messages").replaceChildren(view.row);
+      }
       view.apply("error", error);
       keep("error", error);
       finished = true;
@@ -1344,6 +1414,12 @@
           follow(view.row);
           if (evType === "done") {
             finished = true;
+            if (!binding && evData.history_key && evData.history_key !== historyKey) {
+              historyKey = evData.history_key;
+              turns = [];
+              $("chat-messages").replaceChildren(view.row);
+              shell.setOwner(historyKey);
+            }
             turn.answer = result.text;
             activeTraceId = evData.trace_id || activeTraceId;
             const duration = evData.total_duration_ms != null ? `${evData.total_duration_ms} ms` : "";
@@ -1446,10 +1522,33 @@
   $("btn-samples").addEventListener("click", () => $("samples-dialog").showModal());
 
   // =========================================================================
-  // TAB 2: DATABASE EXPLORER (CLICKHOUSE ai_core / ai_mcp / POSTGRES OLTP)
+  // TAB 2: DATABASE EXPLORER (ClickHouse ai_core / ai_mcp)
   // =========================================================================
-  async function loadDbTier(tier) {
+  // The generic explorer must not fetch raw permissions, even if the catalog lists them.
+  $("db-permission-link").addEventListener("click", () => openTab("permissions", "grants"));
+  $("db-source-link").addEventListener("click", () => openTab("permissions", "source"));
+  const permissionTable = (name) => /^(?:ai_core\.)?permission$/i.test(name);
+  function beginDbRequest() {
+    dbRequest?.abort();
+    dbRequest = new AbortController();
+    currentDbPayload = null;
+    return dbRequest.signal;
+  }
+  async function readExplorer(url, signal) {
+    const response = await fetch(url, { signal, cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
+  async function loadDbTier(tier, refresh = false) {
+    if (tier !== "ai_core" && tier !== "ai_mcp") return;
+    const selected = refresh ? currentDbTable : null;
+    const signal = beginDbRequest();
     currentDbTier = tier;
+    currentDbTable = null;
+    $("db-cur-title").textContent = "Chọn bảng";
+    $("db-cur-meta").textContent = "ClickHouse";
+    $("db-table-container").replaceChildren();
+    $("db-permission-link").hidden = !schoolSource() || tier !== "ai_core";
     document.querySelectorAll(".db-tier-pills .pill-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.tier === tier);
     });
@@ -1459,16 +1558,18 @@
     try {
       let items = [];
       if (tier === "ai_core") {
-        const data = await fetch("/api/explorer/ai-core/tables").then((r) => r.json());
-        items = (data.tables || []).map((t) => ({ name: t.name, count: t.row_count, note: t.note }));
-      } else if (tier === "ai_mcp") {
-        const views = (bootstrapData && bootstrapData.ai_mcp_views) || [];
-        items = views.map((v) => ({ name: v, count: "view", note: `Xem theo quyền ${currentPersona}` }));
+        const data = await readExplorer("/api/explorer/ai-core/tables", signal);
+        items = (data.tables || []).filter((t) => !permissionTable(t.name))
+          .map((t) => ({ name: t.name, count: t.row_count, note: t.note }));
       } else {
-        const data = await fetch("/api/explorer/postgres/tables").then((r) => r.json());
-        items = (data.tables || []).map((t) => ({ name: t.name, count: t.row_count, note: t.note || "" }));
+        const catalog = refresh || !bootstrapData ? await readExplorer("/api/bootstrap", signal) : bootstrapData;
+        if (signal.aborted) return;
+        const views = catalog.ai_mcp_views || [];
+        if (refresh && bootstrapData) bootstrapData.ai_mcp_views = views;
+        items = views.map((v) => ({ name: v, count: "view", note: `Xem theo quyền ${currentPersona}` }));
       }
 
+      if (signal.aborted) return;
       listEl.innerHTML = items
         .map(
           (t) => `
@@ -1483,9 +1584,12 @@
         btn.addEventListener("click", () => loadDbTable(btn.dataset.name));
       });
       if (items.length) {
-        loadDbTable(items[0].name);
+        loadDbTable(items.find((item) => item.name === selected)?.name || items[0].name);
+      } else {
+        listEl.textContent = "Không có bảng hoặc view nào trong danh mục ClickHouse.";
       }
     } catch (err) {
+      if (signal.aborted) return;
       listEl.innerHTML = `<div class="muted-note" style="color:var(--red);">Lỗi tải bảng: ${escapeHtml(err.message)}</div>`;
     }
   }
@@ -1513,27 +1617,30 @@
   }
 
   async function loadDbTable(name) {
+    if (currentDbTier === "ai_core" && permissionTable(name)) return openTab("permissions");
+    const signal = beginDbRequest();
     currentDbTable = name;
     document.querySelectorAll(".db-tbl-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.name === name);
     });
     $("db-cur-title").textContent = `${currentDbTier}.${name}`;
-    $("db-cur-meta").textContent = "Đang truy vấn dữ liệu thật...";
+    $("db-cur-meta").textContent = "Đang truy vấn ClickHouse…";
     $("db-table-container").innerHTML = `<div class="muted-note" style="padding:18px;">Đang tải...</div>`;
 
     try {
-      let url = "";
-      if (currentDbTier === "ai_core") url = `/api/explorer/ai-core/${encodeURIComponent(name)}?limit=100`;
-      else if (currentDbTier === "ai_mcp") url = `/api/explorer/ai-mcp/${encodeURIComponent(name)}?persona=${encodeURIComponent(currentPersona)}&limit=100`;
-      else url = `/api/explorer/postgres/${encodeURIComponent(name)}?limit=100`;
-
-      const data = await fetch(url).then((r) => r.json());
+      const url = currentDbTier === "ai_core"
+        ? `/api/explorer/ai-core/${encodeURIComponent(name)}?limit=100`
+        : `/api/explorer/ai-mcp/${encodeURIComponent(name)}?persona=${encodeURIComponent(currentPersona)}&limit=100`;
+      const data = await readExplorer(url, signal);
+      if (signal.aborted) return;
       currentDbPayload = data;
       $("db-cur-meta").textContent =
-        `Hiển thị ${(data.rows || []).length} / ${data.total_rows ?? (data.rows || []).length} dòng · ${(data.columns || []).length} cột · ${data.duration_ms ?? 0}ms` +
+        `ClickHouse · ${(data.rows || []).length} / ${data.total_rows ?? (data.rows || []).length} dòng · ${(data.columns || []).length} cột · ${data.duration_ms ?? 0}ms` +
         (currentDbTier === "ai_mcp" ? ` · Vai trò: ${currentPersona}` : "");
       renderCurrentDbTable($("db-filter-input").value);
     } catch (err) {
+      if (signal.aborted) return;
+      $("db-cur-meta").textContent = "Không đọc được dữ liệu ClickHouse.";
       $("db-table-container").innerHTML = `<div class="muted-note" style="padding:18px;color:var(--red);">Lỗi: ${escapeHtml(err.message)}</div>`;
     }
   }
@@ -1543,27 +1650,13 @@
   });
   $("db-filter-input").addEventListener("input", (e) => renderCurrentDbTable(e.target.value));
 
-  $("btn-run-sync").addEventListener("click", async () => {
-    const btn = $("btn-run-sync");
-    btn.disabled = true;
-    btn.textContent = "⏳ Đang đồng bộ...";
-    try {
-      const res = await fetch("/api/sync/run", { method: "POST" }).then((r) => r.json());
-      showToast(`Đồng bộ xong ${res.target_ai_core_total_rows || 0} dòng sang ClickHouse!`);
-      loadDbTier(currentDbTier);
-    } catch (err) {
-      showToast("Lỗi đồng bộ: " + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "🔄 Chạy Đồng bộ 1 chiều (ETL)";
-    }
-  });
+  $("db-refresh").addEventListener("click", () => loadDbTier(currentDbTier, true));
 
   // =========================================================================
   // TAB 3: MCP TOOLS RUNNER & BUSINESS DEFINITIONS
   // =========================================================================
   const LAB_PRESETS = {
-    describe_data: {query: "thành tích lớp và nhận xét tuần cần chú ý"},
+    describe_data: {},
     get_my_scope: {},
     find_entities: { queries: ["Văn An"], entity_type: "student" },
     query_data: {
@@ -1666,7 +1759,8 @@
       sel.innerHTML = (bootstrapData.personas || [])
         .map((p) => `<option value="${escapeHtml(p.username)}">${escapeHtml(p.full_name)} — ${escapeHtml(p.role_label)}</option>`)
         .join("");
-      if (!bootstrapData.personas.some(p => p.username === currentPersona) && bootstrapData.personas.length) {
+      if (!bootstrapData.personas.length) throw new Error("Chưa có tài khoản hoạt động.");
+      if (!bootstrapData.personas.some(p => p.username === currentPersona)) {
         currentPersona = bootstrapData.personas[0].username;
         invalidateSchema("Vai trò đã thay đổi. Hãy kết nối lại MCP.");
         startSession();
@@ -1686,6 +1780,7 @@
       $("profile-name").textContent = "Chưa kết nối";
       const failure = "Không kết nối được máy chủ dữ liệu. Tải lại trang để thử lại.";
       shell.warn(failure);
+      if (!currentPersona) permissions.unavailable(failure);
       const intro = document.querySelector(".introText");
       if (intro) intro.textContent = failure;
       $("persona-summary").textContent = "Vui lòng kiểm tra kết nối máy chủ ClickHouse rồi tải lại trang.";

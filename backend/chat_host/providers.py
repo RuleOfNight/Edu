@@ -22,21 +22,72 @@ def _mask_secret(secret: str) -> str:
     return f"{s[:6]}{'•' * 8}{s[-4:]}"
 
 
+class _ToolCalls:
+    """Handle public metadata at the model boundary, before MCP validation."""
 
-async def _model_activity(emit, steps, *, retry=False):
-    label = 'Đang đọc câu hỏi'
-    if retry:
-        label = 'Đang kiểm tra lại câu trả lời và bảng đã chọn'
-    elif steps:
-        last = steps[-1]
-        data = last.get('structured') or {}
-        if last.get('is_error'):
-            label = 'Đang xem lại lỗi truy vấn'
-        elif data.get('status') == 'ACCESS_DENIED':
-            label = 'Đang đối chiếu phạm vi được phép đọc'
-        else:
-            label = 'Đang xem kết quả tra cứu'
-    await _safe_emit(emit, 'thinking_step', dict(step_id='model', label=label, status='running'))
+    def __init__(self, invoke, emit, api_key, specs):
+        self._invoke = invoke
+        self._emit = emit
+        self._key = api_key
+        self._annotated = {t['name'] for t in specs if 'progress' not in t['inputSchema'].get('properties', {})}
+
+    async def _step(self, step_id, label, status):
+        if not label or (self._key and self._key in label):
+            return False
+        await _safe_emit(self._emit, 'thinking_step', dict(
+            step_id=step_id, label=label, status=status, public=True,
+        ))
+        return True
+
+    async def wire(self, kind, data):
+        """Expose transport diagnostics without replaying model input or output to the browser."""
+        if not self._emit or kind != 'wire_log' or data.get('status') != 'OK':
+            return
+        request = data['request_body']
+        response = data['response_body']
+        # A gateway may echo arbitrary headers or return private model-specific fields.
+        usage = {k: v for k, v in response.get('usage', {}).items() if k.endswith('tokens') and type(v) is int}
+        item = dict(data, request_body=dict(model=request['model'], tools_count=len(request['tools']),
+                                            messages_count=len(request['messages'])),
+                    response_body=dict(usage=usage), response_headers={})
+        if not self._key or self._key not in json.dumps(item, ensure_ascii=False):
+            await _safe_emit(self._emit, kind, item)
+
+    async def preview(self, name, fragment):
+        if name not in self._annotated:
+            return False
+        item = progress.intent(fragment)
+        if not item:
+            return False
+        return await self._step('model', item['label'], 'running')
+
+    async def __call__(self, name, arguments, number):
+        # Only the outer schema was extended. run_tool.arguments belongs to the real tool.
+        args = arguments.copy() if isinstance(arguments, dict) else arguments
+        value = args.pop('progress', None) if isinstance(args, dict) and name in self._annotated else None
+        label = progress.clean(value)
+        step_id = f'mcp_{number}'
+        await self._step(step_id, label, 'running')
+        status = 'error'
+        try:
+            step = await self._invoke(name, args, number)
+            data = step.get('structured')
+            denied = isinstance(data, dict) and data.get('status') == 'ACCESS_DENIED'
+            if not step.get('is_error') and not denied:
+                status = 'done'
+            return step
+        finally:
+            await self._step(step_id, label, status)
+
+    async def finish(self, calls, steps, usage, **options):
+        decision = finish_turn(calls, steps, usage, **options)
+        if decision and not usage.get('finish_failed') and 'finish' in self._annotated:
+            # A successful finish has exactly one validated object. Keep its label out of usage.
+            body = calls[0][1]
+            if isinstance(body, str):
+                body = json.loads(body)
+            await self._step('finish', progress.clean(body.get('progress')), 'done')
+        return decision
 
 
 async def _safe_emit(emit: Any, event_type: str, data: dict[str, Any]) -> None:
@@ -65,7 +116,7 @@ def _strip_additional_properties(schema: dict[str, Any]) -> dict[str, Any]:
 # ==============================================================================
 async def _run_live_gemini_loop(
     *,
-    invoke: Any,
+    invoke: _ToolCalls,
     compact: Any,
     packet_store: Any,
     trace_id: str,
@@ -124,17 +175,18 @@ async def _run_live_gemini_loop(
     for step_idx in range(1, 9):
         last = finish_only(step_idx, usage_totals)
         usage_totals['model_calls'] = usage_totals.get('model_calls', 0) + 1
-        await _model_activity(emit, steps, retry=usage_totals.get('finish_retry'))
         if last:
             cfg.system_instruction = scope_note + '\n' + final_spec(tool_specs, steps)[0]['description']
         cfg.tool_config = types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
             mode='ANY', allowed_function_names=['finish'] if last else None))
-        resp = client.models.generate_content(model=model_name, contents=contents, config=cfg)
+        resp = await asyncio.to_thread(
+            client.models.generate_content, model=model_name, contents=contents, config=cfg,
+        )
         record_usage(resp)
 
         cand = resp.candidates[0]
         fcalls = [p.function_call for p in (cand.content.parts or []) if p.function_call] if cand.content else []
-        decision = finish_turn([(fc.name, dict(fc.args or {})) for fc in fcalls], steps, usage_totals, last=last, truncated=str(cand.finish_reason).endswith('MAX_TOKENS'))
+        decision = await invoke.finish([(fc.name, dict(fc.args or {})) for fc in fcalls], steps, usage_totals, last=last, truncated=str(cand.finish_reason).endswith('MAX_TOKENS'))
         if decision is False:
             continue
         if decision is not None:
@@ -158,7 +210,7 @@ async def _run_live_gemini_loop(
 
 async def _run_live_openai_loop(
     *,
-    invoke: Any,
+    invoke: _ToolCalls,
     compact: Any,
     packet_store: Any,
     trace_id: str,
@@ -211,7 +263,6 @@ async def _run_live_openai_loop(
     for number in range(1, 9):
         last = finish_only(number, usage_totals)
         usage_totals['model_calls'] = usage_totals.get('model_calls', 0) + 1
-        await _model_activity(emit, steps, retry=usage_totals.get('finish_retry'))
         resp = await client.chat.completions.create(
             model=model_name,
             messages=messages,
@@ -222,7 +273,7 @@ async def _run_live_openai_loop(
         record_usage(resp)
 
         msg = resp.choices[0].message
-        decision = finish_turn([(t.function.name, t.function.arguments) for t in msg.tool_calls or []], steps, usage_totals, last=last, truncated=resp.choices[0].finish_reason == 'length')
+        decision = await invoke.finish([(t.function.name, t.function.arguments) for t in msg.tool_calls or []], steps, usage_totals, last=last, truncated=resp.choices[0].finish_reason == 'length')
         if decision is False:
             continue
         if decision is not None:
@@ -242,7 +293,7 @@ async def _run_live_openai_loop(
 
 async def _run_live_kingofapi_loop(
     *,
-    invoke: Any,
+    invoke: _ToolCalls,
     compact: Any,
     packet_store: Any,
     trace_id: str,
@@ -342,7 +393,6 @@ async def _run_live_kingofapi_loop(
     async with httpx.AsyncClient(timeout=timeout_cfg) as http_client:
         for round_idx in range(1, 9):
             last = finish_only(round_idx, usage_totals)
-            await _model_activity(emit, steps, retry=usage_totals.get('finish_retry'))
             req_body: dict[str, Any] = {
                 "model": model_name,
                 "messages": _prepare_cached_messages(messages, use_history_cache_bp, history_tail_idx),
@@ -356,109 +406,109 @@ async def _run_live_kingofapi_loop(
                 req_body["stream_options"] = {"include_usage": True}
             req_body['tools'] = final_spec(oai_tools, steps) if last else oai_tools
             req_body['tool_choice'] = 'required'
-
-
-
-            t0 = time.perf_counter()
             ttft_ms: float | None = None
-            resp_status = 0
-            resp_headers: dict[str, str] = {}
-            resp_json: dict[str, Any] = {}
-
             try:
-                usage_totals['model_calls'] = usage_totals.get('model_calls', 0) + 1
-                async with http_client.stream("POST", endpoint_url, headers=real_headers, json=req_body) as resp:
-                    resp_status = resp.status_code
-                    resp_headers = {k: v for k, v in resp.headers.items()}
-                    ctype = (resp.headers.get("content-type") or "").lower()
-
-                    if resp_status >= 400 or "text/event-stream" not in ctype:
-                        raw_bytes = await resp.aread()
-                        raw_text = raw_bytes.decode("utf-8", errors="replace")
-                        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                        try:
-                            resp_json = json.loads(raw_text)
-                        except Exception:
-                            resp_json = {"raw_text": raw_text[:2000]}
-                    else:
-                        content_parts: list[str] = []
-                        announced = set()
-                        tc_accum: dict[int, dict[str, Any]] = {}
-                        finish_reason_acc = ""
-                        usage_acc: dict[str, Any] = {}
-                        model_acc = model_name
-
-                        async for line in resp.aiter_lines():
-                            if not line or not line.startswith("data:"):
-                                continue
-                            data_str = line[5:].strip()
-                            if not data_str or data_str == "[DONE]":
-                                continue
+                while True:
+                    usage_totals['model_calls'] = usage_totals.get('model_calls', 0) + 1
+                    t0 = time.perf_counter()
+                    async with http_client.stream("POST", endpoint_url, headers=real_headers, json=req_body) as resp:
+                        resp_status = resp.status_code
+                        resp_headers = dict(resp.headers)
+                        ctype = (resp.headers.get("content-type") or "").lower()
+                        if resp_status >= 400 or "text/event-stream" not in ctype:
+                            raw_bytes = await resp.aread()
+                            raw_text = raw_bytes.decode("utf-8", errors="replace")
+                            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                             try:
-                                chunk = json.loads(data_str)
+                                resp_json = json.loads(raw_text)
                             except Exception:
-                                continue
-                            if chunk.get("model"):
-                                model_acc = chunk["model"]
-                            if isinstance(chunk.get("usage"), dict):
-                                usage_acc.update({k: v for k, v in chunk["usage"].items() if v is not None})
-                            ch_list = chunk.get("choices") or []
-                            if not ch_list:
-                                continue
-                            c0 = ch_list[0]
-                            if c0.get("finish_reason"):
-                                finish_reason_acc = c0["finish_reason"]
-                            delta = c0.get("delta") or {}
+                                resp_json = {"raw_text": raw_text[:2000]}
+                        else:
+                            content_parts: list[str] = []
+                            announced = set()
+                            tc_accum: dict[int, dict[str, Any]] = {}
+                            finish_reason_acc = ""
+                            usage_acc: dict[str, Any] = {}
+                            model_acc = model_name
 
-                            r_tok = delta.get("reasoning_content") or delta.get("reasoning") or ""
-                            if r_tok:
-                                if ttft_ms is None:
-                                    ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                            async for line in resp.aiter_lines():
+                                if not line or not line.startswith("data:"):
+                                    continue
+                                data_str = line[5:].strip()
+                                if not data_str or data_str == "[DONE]":
+                                    continue
+                                try:
+                                    chunk = json.loads(data_str)
+                                except Exception:
+                                    continue
+                                if chunk.get("model"):
+                                    model_acc = chunk["model"]
+                                if isinstance(chunk.get("usage"), dict):
+                                    usage_acc.update({k: v for k, v in chunk["usage"].items() if v is not None})
+                                ch_list = chunk.get("choices") or []
+                                if not ch_list:
+                                    continue
+                                c0 = ch_list[0]
+                                if c0.get("finish_reason"):
+                                    finish_reason_acc = c0["finish_reason"]
+                                delta = c0.get("delta") or {}
 
-
-                            if delta.get("tool_calls"):
-                                if ttft_ms is None:
-                                    ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-                                for tc_d in delta["tool_calls"]:
-                                    idx_tc = int(tc_d.get("index", 0))
-                                    if idx_tc not in tc_accum:
-                                        tc_accum[idx_tc] = {
-                                            "id": tc_d.get("id") or f"call_{round_idx}_{idx_tc}",
-                                            "type": "function",
-                                            "function": {"name": "", "arguments": ""},
-                                        }
-                                    if tc_d.get("id"):
-                                        tc_accum[idx_tc]["id"] = tc_d["id"]
-                                    fn_d = tc_d.get("function") or {}
-                                    if fn_d.get("name"):
-                                        tc_accum[idx_tc]["function"]["name"] += fn_d["name"]
-                                    if fn_d.get("arguments"):
-                                        tc_accum[idx_tc]["function"]["arguments"] += fn_d["arguments"]
-                                        fn = tc_accum[idx_tc]['function']
-                                        if idx_tc not in announced and fn['name']:
-                                            msg = progress.intent(fn['arguments'])
-                                            if msg:
-                                                await _safe_emit(emit, 'thinking_step', msg)
+                                if delta.get("tool_calls"):
+                                    if ttft_ms is None:
+                                        ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                                    for tc_d in delta["tool_calls"]:
+                                        idx_tc = int(tc_d.get("index", 0))
+                                        if idx_tc not in tc_accum:
+                                            tc_accum[idx_tc] = {
+                                                "id": tc_d.get("id") or f"call_{round_idx}_{idx_tc}",
+                                                "type": "function",
+                                                "function": {"name": "", "arguments": ""},
+                                            }
+                                        if tc_d.get("id"):
+                                            tc_accum[idx_tc]["id"] = tc_d["id"]
+                                        fn_d = tc_d.get("function") or {}
+                                        if fn_d.get("name"):
+                                            tc_accum[idx_tc]["function"]["name"] += fn_d["name"]
+                                        if fn_d.get("arguments"):
+                                            tc_accum[idx_tc]["function"]["arguments"] += fn_d["arguments"]
+                                            fn = tc_accum[idx_tc]['function']
+                                            if (idx_tc not in announced and fn['name']
+                                                    and await invoke.preview(fn['name'], fn['arguments'])):
                                                 announced.add(idx_tc)
 
-                            c_tok = delta.get("content") or ""
-                            if c_tok:
-                                if ttft_ms is None:
-                                    ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-                                content_parts.append(c_tok)
+                                c_tok = delta.get("content") or ""
+                                if c_tok:
+                                    if ttft_ms is None:
+                                        ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                                    content_parts.append(c_tok)
 
+                            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                            rebuilt_msg: dict[str, Any] = {"role": "assistant", "content": "".join(content_parts)}
+                            if tc_accum:
+                                rebuilt_msg["tool_calls"] = [tc_accum[i] for i in sorted(tc_accum)]
+                            resp_json = {
+                                "model": model_acc,
+                                "streamed": True,
+                                "ttft_ms": ttft_ms,
+                                "choices": [{"index": 0, "message": rebuilt_msg, "finish_reason": finish_reason_acc or ("tool_calls" if tc_accum else "stop")}],
+                                "usage": usage_acc,
+                            }
 
-                        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                        rebuilt_msg: dict[str, Any] = {"role": "assistant", "content": "".join(content_parts)}
-                        if tc_accum:
-                            rebuilt_msg["tool_calls"] = [tc_accum[i] for i in sorted(tc_accum)]
-                        resp_json = {
-                            "model": model_acc,
-                            "streamed": True,
-                            "ttft_ms": ttft_ms,
-                            "choices": [{"index": 0, "message": rebuilt_msg, "finish_reason": finish_reason_acc or ("tool_calls" if tc_accum else "stop")}],
-                            "usage": usage_acc,
-                        }
+                    if resp_status not in (400, 422):
+                        break
+                    # Disable unsupported options in the same order on each retry.
+                    if use_history_cache_bp or use_reasoning_effort:
+                        use_history_cache_bp = False
+                        use_reasoning_effort = False
+                        req_body.pop('reasoning_effort', None)
+                    elif use_prompt_cache or use_stream_options:
+                        use_prompt_cache = False
+                        use_stream_options = False
+                        messages[0] = _build_sys_message(False)
+                        req_body.pop('stream_options', None)
+                    else:
+                        break
+                    req_body['messages'] = list(messages)
             except Exception as exc:
                 elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                 err_msg = f"Lỗi kết nối tới `{endpoint_url}`: {exc}"
@@ -493,129 +543,7 @@ async def _run_live_kingofapi_loop(
                     "response_headers": {},
                     "response_body": {"error": str(exc)},
                 })
-                await _safe_emit(emit, "thinking_step", {
-                    "step_id": "model",
-                    "label": "Lỗi kết nối KingOfAPI",
-                    "status": "error",
-                    "ms": f"{elapsed_ms}ms",
-                })
                 return f"❌ {err_msg}\n\n💡 Bạn có thể thử đổi giữa host **VN Direct (`api.kingofapi.store/v1`)** và **Default (`kingofapi.store/v1`)**.", steps, usage_totals
-
-            if resp_status >= 400:
-                # Safe automatic fallback: drop history BP / reasoning_effort first (preserving system cache!), then plain
-                if (use_history_cache_bp or use_reasoning_effort or use_prompt_cache or use_stream_options) and resp_status in (400, 422):
-                    if use_history_cache_bp or use_reasoning_effort:
-                        use_history_cache_bp = False
-                        use_reasoning_effort = False
-                        req_body.pop("reasoning_effort", None)
-                        req_body["messages"] = list(messages)
-                    else:
-                        use_prompt_cache = False
-                        use_stream_options = False
-                        oai_tools = _build_oai_tools(False)
-                        messages[0] = _build_sys_message(False)
-                        req_body["messages"] = list(messages)
-                        req_body.pop("stream_options", None)
-                        req_body['tools'] = final_spec(oai_tools, steps) if last else oai_tools
-                    t0 = time.perf_counter()
-                    ttft_ms = None
-                    usage_totals['model_calls'] = usage_totals.get('model_calls', 0) + 1
-                    async with http_client.stream("POST", endpoint_url, headers=real_headers, json=req_body) as retry_resp:
-                        resp_status = retry_resp.status_code
-                        resp_headers = {k: v for k, v in retry_resp.headers.items()}
-                        ctype = (retry_resp.headers.get("content-type") or "").lower()
-                        if resp_status >= 400 or "text/event-stream" not in ctype:
-                            raw_bytes = await retry_resp.aread()
-                            raw_text = raw_bytes.decode("utf-8", errors="replace")
-                            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                            try:
-                                resp_json = json.loads(raw_text)
-                            except Exception:
-                                resp_json = {"raw_text": raw_text[:2000]}
-                        else:
-                            content_parts = []
-                            tc_accum = {}
-                            finish_reason_acc = ""
-                            usage_acc = {}
-                            model_acc = model_name
-                            async for line in retry_resp.aiter_lines():
-                                if not line or not line.startswith("data:"):
-                                    continue
-                                data_str = line[5:].strip()
-                                if not data_str or data_str == "[DONE]":
-                                    continue
-                                try:
-                                    chunk = json.loads(data_str)
-                                except Exception:
-                                    continue
-                                if chunk.get("model"):
-                                    model_acc = chunk["model"]
-                                if isinstance(chunk.get("usage"), dict):
-                                    usage_acc.update({k: v for k, v in chunk["usage"].items() if v is not None})
-                                ch_list = chunk.get("choices") or []
-                                if not ch_list:
-                                    continue
-                                c0 = ch_list[0]
-                                if c0.get("finish_reason"):
-                                    finish_reason_acc = c0["finish_reason"]
-                                delta = c0.get("delta") or {}
-                                r_tok = delta.get("reasoning_content") or delta.get("reasoning") or ""
-                                if r_tok:
-                                    if ttft_ms is None:
-                                        ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-                                if delta.get("tool_calls"):
-                                    if ttft_ms is None:
-                                        ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-                                    for tc_d in delta["tool_calls"]:
-                                        idx_tc = int(tc_d.get("index", 0))
-                                        if idx_tc not in tc_accum:
-                                            tc_accum[idx_tc] = {
-                                                "id": tc_d.get("id") or f"call_{round_idx}_{idx_tc}",
-                                                "type": "function",
-                                                "function": {"name": "", "arguments": ""},
-                                            }
-                                        if tc_d.get("id"):
-                                            tc_accum[idx_tc]["id"] = tc_d["id"]
-                                        fn_d = tc_d.get("function") or {}
-                                        if fn_d.get("name"):
-                                            tc_accum[idx_tc]["function"]["name"] += fn_d["name"]
-                                        if fn_d.get("arguments"):
-                                            tc_accum[idx_tc]["function"]["arguments"] += fn_d["arguments"]
-                                c_tok = delta.get("content") or ""
-                                if c_tok:
-                                    if ttft_ms is None:
-                                        ttft_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-                                    content_parts.append(c_tok)
-                            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                            rebuilt_msg = {"role": "assistant", "content": "".join(content_parts)}
-                            if tc_accum:
-                                rebuilt_msg["tool_calls"] = [tc_accum[i] for i in sorted(tc_accum)]
-                            resp_json = {
-                                "model": model_acc,
-                                "choices": [{"index": 0, "message": rebuilt_msg, "finish_reason": finish_reason_acc or ("tool_calls" if tc_accum else "stop")}],
-                                "usage": usage_acc,
-                            }
-                    # If dropping `reasoning_effort` alone still got 400/422, also fall back plain without cache/stream_options
-                    if resp_status in (400, 422) and (use_prompt_cache or use_stream_options):
-                        use_prompt_cache = False
-                        use_stream_options = False
-                        oai_tools = _build_oai_tools(False)
-                        messages[0] = _build_sys_message(False)
-                        req_body["messages"] = list(messages)
-                        req_body.pop("stream_options", None)
-                        req_body['tools'] = final_spec(oai_tools, steps) if last else oai_tools
-                        t0 = time.perf_counter()
-                        usage_totals['model_calls'] = usage_totals.get('model_calls', 0) + 1
-                        async with http_client.stream("POST", endpoint_url, headers=real_headers, json=req_body) as retry2_resp:
-                            resp_status = retry2_resp.status_code
-                            resp_headers = {k: v for k, v in retry2_resp.headers.items()}
-                            raw_bytes = await retry2_resp.aread()
-                            raw_text = raw_bytes.decode("utf-8", errors="replace")
-                            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                            try:
-                                resp_json = json.loads(raw_text)
-                            except Exception:
-                                resp_json = {"raw_text": raw_text[:2000]}
 
             if resp_status >= 400:
                 err_detail = (
@@ -653,12 +581,6 @@ async def _run_live_kingofapi_loop(
                     ],
                     "response_headers": resp_headers,
                     "response_body": resp_json,
-                })
-                await _safe_emit(emit, "thinking_step", {
-                    "step_id": "model",
-                    "label": f"KingOfAPI trả HTTP {resp_status} ({elapsed_ms}ms)",
-                    "status": "error",
-                    "ms": f"{elapsed_ms}ms",
                 })
                 return f"❌ **KingOfAPI trả lỗi HTTP {resp_status}:** `{err_detail}`\n\nKiểm tra lại API Key, tên model (`{model_name}`), hoặc xem chi tiết Header/Body ở khung Logs bên trái.", steps, usage_totals
 
@@ -711,6 +633,9 @@ async def _run_live_kingofapi_loop(
 
             choice0 = choices[0]
             msg = choice0.get("message") or {}
+            # A non-streaming gateway can attach private fields to the assistant message.
+            for key in ('reasoning', 'reasoning_content', 'reasoning_details', 'thinking'):
+                msg.pop(key, None)
             finish_reason = choice0.get("finish_reason") or ""
             tool_calls = msg.get("tool_calls") or []
             content_text = (msg.get("content") or "").strip()
@@ -771,7 +696,7 @@ async def _run_live_kingofapi_loop(
             })
 
 
-            decision = finish_turn([(t['function'].get('name'), t['function'].get('arguments')) for t in tool_calls], steps, usage_totals, last=last, truncated=finish_reason == 'length')
+            decision = await invoke.finish([(t['function'].get('name'), t['function'].get('arguments')) for t in tool_calls], steps, usage_totals, last=last, truncated=finish_reason == 'length')
             if decision is False:
                 continue
             if decision is not None:
@@ -805,7 +730,7 @@ async def _run_live_kingofapi_loop(
 # ==============================================================================
 async def _run_live_anthropic_loop(
     *,
-    invoke: Any,
+    invoke: _ToolCalls,
     compact: Any,
     packet_store: Any,
     trace_id: str,
@@ -890,7 +815,6 @@ async def _run_live_anthropic_loop(
     async with httpx.AsyncClient(timeout=timeout_cfg) as http_client:
         for round_idx in range(1, 9):
             last = finish_only(round_idx, usage_totals)
-            await _model_activity(emit, steps, retry=usage_totals.get('finish_retry'))
             req_body: dict[str, Any] = {
                 "model": model_name,
                 "max_tokens": 2048,
@@ -969,11 +893,12 @@ async def _run_live_anthropic_loop(
                                 saw_tool_use = True
                                 if local_ttft is None:
                                     local_ttft = round((time.perf_counter() - local_t0) * 1000.0, 1)
-                                blocks_by_idx[b_idx] = {"type": "tool_use", "id": cb.get("id") or f"toolu_{round_idx}_{b_idx}", "name": cb.get("name") or "", "input": {}}
+                                name, initial = cb.get('name') or '', cb.get('input') or {}
+                                blocks_by_idx[b_idx] = {"type": "tool_use", "id": cb.get("id") or f"toolu_{round_idx}_{b_idx}", "name": name, "input": initial}
                                 json_parts_by_idx[b_idx] = []
-                            elif b_type == "thinking":
-                                blocks_by_idx[b_idx] = {"type": "thinking", "thinking": cb.get("thinking") or ""}
-                            else:
+                                if initial and await invoke.preview(name, json.dumps(initial)):
+                                    announced.add(b_idx)
+                            elif b_type == "text":
                                 blocks_by_idx[b_idx] = {"type": "text", "text": cb.get("text") or ""}
                         elif ev_type == "content_block_delta":
                             b_idx = int(ev.get("index", 0))
@@ -992,18 +917,9 @@ async def _run_live_anthropic_loop(
                                 if pj:
                                     parts = json_parts_by_idx.setdefault(b_idx, [])
                                     parts.append(pj)
-                                    if b_idx not in announced and blocks_by_idx.get(b_idx, {}).get('name'):
-                                        msg = progress.intent(''.join(parts))
-                                        if msg:
-                                            await _safe_emit(emit, 'thinking_step', msg)
-                                            announced.add(b_idx)
-                            elif d_type == "thinking_delta":
-                                th_d = delta.get("thinking") or ""
-                                if th_d:
-                                    if local_ttft is None:
-                                        local_ttft = round((time.perf_counter() - local_t0) * 1000.0, 1)
-                                    blocks_by_idx.setdefault(b_idx, {"type": "thinking", "thinking": ""})
-                                    blocks_by_idx[b_idx]["thinking"] += th_d
+                                    name = blocks_by_idx.get(b_idx, {}).get('name')
+                                    if b_idx not in announced and name and await invoke.preview(name, ''.join(parts)):
+                                        announced.add(b_idx)
                         elif ev_type == "content_block_stop":
                             b_idx = int(ev.get("index", 0))
                             blk = blocks_by_idx.get(b_idx)
@@ -1070,12 +986,6 @@ async def _run_live_anthropic_loop(
                     "response_headers": {},
                     "response_body": {"error": str(exc)},
                 })
-                await _safe_emit(emit, "thinking_step", {
-                    "step_id": "model",
-                    "label": "Lỗi kết nối Anthropic",
-                    "status": "error",
-                    "ms": f"{elapsed_ms}ms",
-                })
                 return f"❌ {err_msg}", steps, usage_totals
 
             if resp_status >= 400 and use_prompt_cache and resp_status in (400, 422):
@@ -1120,12 +1030,6 @@ async def _run_live_anthropic_loop(
                     "response_headers": resp_headers,
                     "response_body": resp_json,
                 })
-                await _safe_emit(emit, "thinking_step", {
-                    "step_id": "model",
-                    "label": f"Anthropic trả HTTP {resp_status} ({elapsed_ms}ms)",
-                    "status": "error",
-                    "ms": f"{elapsed_ms}ms",
-                })
                 return f"❌ **Anthropic API trả lỗi HTTP {resp_status}:** `{err_detail}`\n\nKiểm tra lại `x-api-key` (bắt đầu bằng `sk-ant-...`) và tên model chính thức (VD: `claude-haiku-4-5-20251001`, `claude-sonnet-4-5-20250929`).", steps, usage_totals
 
             usage_obj = resp_json.get("usage") if isinstance(resp_json.get("usage"), dict) else {}
@@ -1148,7 +1052,8 @@ async def _run_live_anthropic_loop(
             extended = int(creation.get('ephemeral_1h_input_tokens') or 0) if isinstance(creation, dict) else 0
             add_price(usage_totals, model_name, p_tok, c_tok, cache_read, cache_create, extended)
 
-            content_blocks = resp_json.get("content") or []
+            content_blocks = [b for b in resp_json.get("content") or [] if b.get('type') in ('text', 'tool_use')]
+            resp_json['content'] = content_blocks
             stop_reason = resp_json.get("stop_reason") or ""
             tool_uses = [b for b in content_blocks if b.get('type') == 'tool_use']
 
@@ -1207,7 +1112,7 @@ async def _run_live_anthropic_loop(
             })
 
 
-            decision = finish_turn([(t.get('name'), t.get('input')) for t in tool_uses], steps, usage_totals, last=last, truncated=resp_json.get('stop_reason') == 'max_tokens')
+            decision = await invoke.finish([(t.get('name'), t.get('input')) for t in tool_uses], steps, usage_totals, last=last, truncated=resp_json.get('stop_reason') == 'max_tokens')
             if decision is False:
                 continue
             if decision is not None:
@@ -1391,7 +1296,7 @@ async def _invoke_agy_cli_chat_completion(
 
 async def _run_live_agy_cli_loop(
     *,
-    invoke: Any,
+    invoke: _ToolCalls,
     compact: Any,
     packet_store: Any,
     trace_id: str,
@@ -1416,7 +1321,6 @@ async def _run_live_agy_cli_loop(
     for turn_idx in range(1, 9):
         last = finish_only(turn_idx, usage_totals)
         usage_totals['model_calls'] = usage_totals.get('model_calls', 0) + 1
-        await _model_activity(emit, steps, retry=usage_totals.get('finish_retry'))
         packet_store.add_packet(
             trace_id=trace_id,
             direction=f"MCP Host → Cloud LLM via AGY CLI (Vòng {turn_idx})",
@@ -1471,7 +1375,7 @@ async def _run_live_agy_cli_loop(
             ),
         )
 
-        decision = finish_turn([(t.get('name'), t.get('arguments_json')) for t in tcalls], steps, usage_totals, last=last)
+        decision = await invoke.finish([(t.get('name'), t.get('arguments_json')) for t in tcalls], steps, usage_totals, last=last)
         if decision is False:
             continue
         if decision is not None:
@@ -1518,9 +1422,11 @@ async def _run_live_agy_cli_loop(
 
 async def run_model(*, provider, invoke, compact, packet_store, trace_id, system_prompt,
                     scope_note, tool_specs, history, message, api_key, model_name, base_url, emit=None):
-    params = dict(invoke=invoke, compact=compact, packet_store=packet_store, trace_id=trace_id,
-                  scope_note=scope_note, tool_specs=tool_specs, history=history,
-                  user_message=message, model_name=model_name, emit=emit)
+    system_prompt = (system_prompt + '\n' + progress.GUIDANCE).strip()
+    calls = _ToolCalls(invoke, emit, api_key, tool_specs)
+    params = dict(invoke=calls, compact=compact, packet_store=packet_store, trace_id=trace_id,
+                  scope_note=scope_note, tool_specs=progress.with_updates(tool_specs), history=history,
+                  user_message=message, model_name=model_name, emit=calls.wire)
     clients = {'kingofapi': _run_live_kingofapi_loop, 'anthropic': _run_live_anthropic_loop,
                'openai': _run_live_openai_loop, 'gemini': _run_live_gemini_loop,
                'agy_cli': _run_live_agy_cli_loop}

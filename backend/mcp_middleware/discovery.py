@@ -49,12 +49,10 @@ def contract(view, params, comment, ddl):
 
 
 def discover(engine):
-    from backend.config import DEMO_PERSONAS
-    from backend.rls import principal
     from .registry import FORBIDDEN_HIDDEN_COLUMNS
     owner = engine._get_client('owner')
-    persona = next(p for p in DEMO_PERSONAS if p.is_active and p.memberships)
-    reader = engine._get_client(principal(persona.sso_subject, persona.school_year_id, persona.memberships))
+    # A dedicated view-only reader has no matching principal in the row policy.
+    reader = engine._get_client('mcp_q_metadata')
     found = {}
     for view, params, comment, ddl in owner.query(METADATA).result_rows:
         meta = contract(view, params, comment, ddl)

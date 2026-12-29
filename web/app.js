@@ -186,7 +186,7 @@ const NODE_BASE_INFO = {
 const state = {
   activeTab: "arch",
   personas: [],
-  activePersona: "ht_quocbao",
+  activePersona: "",
   sessionId: "sk_" + Math.random().toString(36).slice(2, 8),
   engineInfo: null,
   mcpToolsSpec: [],
@@ -209,7 +209,7 @@ const state = {
   expPgTables: [],
   expCoreTables: [],
   expMcpViews: [],
-  expPersona: "gd_minhtri",
+  expPersona: "",
   expSelected: null,
 
   suiteResult: null,
@@ -228,11 +228,7 @@ async function apiJson(url, opts = {}) {
 }
 
 function getPersonaObj(username = state.activePersona) {
-  return state.personas.find(p => p.username === username) || state.personas[0] || {
-    user_id: 8101, username: "ht_quocbao", full_name: "Thầy Trần Quốc Bảo", role_code: "PRINCIPAL",
-    school_id: 101, strict_tenant_header: "101", school_year_id: 2026,
-    jwt_preview: "eyJhbGciOiJIUzI1NiIs...ske", badge_color: "#8b5cf6"
-  };
+  return state.personas.find(p => p.username === username) || state.personas[0] || {};
 }
 
 function renderSimpleMarkdown(md) {
@@ -430,7 +426,7 @@ function buildStepsFromRun(run) {
   const blockedStage = mainStep.blocked_stage || "";
 
   const userMsg = document.getElementById("prompt-input")?.value || SCENARIOS[0].prompt;
-  const jwtPreview = run?.jwt_preview || persona.jwt_preview || "eyJhbGciOiJIUzI1NiIs...ske";
+  const jwtPreview = "[ẩn]";
   const tenantHdr = run?.strict_tenant_header || persona.strict_tenant_header || String(persona.school_id);
   const toolName = mainStep.tool_name || "query_data";
   const toolArgs = mainStep.arguments || {};
@@ -469,7 +465,7 @@ function buildStepsFromRun(run) {
   } else if (toolName === "search_knowledge_rag") {
     step5SqlCode = `<span class="hl-purple">-- HYBRID RAG TRÊN CLICKHOUSE 25.8 (ai_mcp.v_rag_hybrid_search):</span>\nPre-Top-K ACL Bound : ${esc(JSON.stringify(ragTrace?.pre_top_k_acl_bound || s1.uid_keys || []))}\nQuery Tokens        : ${esc(JSON.stringify(ragTrace?.query_tokens || []))}\nVector HNSW Index   : 64D cosineDistance + Lexical Token/N-gram -> RRF (k=60)\nOverride Cascade    : PARTITION BY policy_topic_key ORDER BY hierarchy_tier DESC`;
   } else {
-    step5SqlCode = `<span class="hl-green">-- Đã xác thực qua vé JWT của backend:</span>\nSSO Subject       : ${esc(s1.sso_subject || persona.sso_subject)}\nIdentity Pairs    : ${esc(JSON.stringify(s1.uid_keys || []))}\nCoarsest Levels   : ${esc(JSON.stringify(s1.coarsest_grant_levels || []))}\nScope Fingerprint : ${esc(s1.scope_fingerprint || "—")}`;
+    step5SqlCode = `<span class="hl-green">-- Đã xác thực qua vé JWT của backend:</span>\nIdentity Pairs    : ${esc(JSON.stringify(s1.uid_keys || []))}\nCoarsest Levels   : ${esc(JSON.stringify(s1.coarsest_grant_levels || []))}\nScope Fingerprint : ${esc(s1.scope_fingerprint || "—")}`;
   }
 
   let llmPreviewRows = [];
@@ -611,7 +607,6 @@ function buildStepsFromRun(run) {
           tag: "JWT",
           tagClass: "io-res",
           code: esc(JSON.stringify({
-            sso_subject: s1.sso_subject,
             uid_keys: s1.uid_keys,
             coarsest_grant_levels: s1.coarsest_grant_levels,
             grant_count: s1.grant_count,
@@ -1276,7 +1271,7 @@ async function triggerLiveAttack() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        persona: state.activePersona === "tts_ducminh" ? "gv_thilan" : state.activePersona,
+        persona: state.activePersona,
         tool_name: "query_data",
         arguments: {
           sql: "SELECT student_name, leaked_guardian_phone_trap FROM subject_scores LIMIT 5"
@@ -1639,21 +1634,7 @@ async function openJwtModal() {
   const modal = document.getElementById("jwt-modal");
   const body = document.getElementById("jwt-modal-body");
   modal.classList.add("open");
-  body.innerHTML = `<div class="ins-text">Đang tải thẻ SSO JWT...</div>`;
-  try {
-    const data = await apiJson(`/api/persona/${encodeURIComponent(state.activePersona)}/jwt`);
-    body.innerHTML = `
-      <div class="ins-box trusted">
-        <div class="ins-box-title">🟢 HTTP Headers tin cậy gắn vào mỗi lệnh POST /mcp</div>
-        <div><code>Authorization: Bearer ${esc(data.token.slice(0, 40))}...</code><br/><code>x-strict-tenant: ${esc(data.strict_tenant_header)}</code></div>
-      </div>
-      <div class="code-section">
-        <div class="code-section-head"><span>DECODED SSO JWT HEADER &amp; MULTI-CAMPUS MEMBERSHIPS</span><span class="io-pill io-res">HS256 VERIFIED</span></div>
-        <pre class="code-block">${esc(JSON.stringify({ header: data.decoded_header, payload: data.decoded_payload }, null, 2))}</pre>
-      </div>`;
-  } catch (err) {
-    body.innerHTML = `<div class="alert-banner">${esc(err.message)}</div>`;
-  }
+  body.textContent = "JWT chỉ được xác minh trên máy chủ.";
 }
 
 function wireEvents() {
@@ -1819,6 +1800,7 @@ async function init() {
       apiJson("/api/sync/trace"),
     ]);
     state.personas = boot.personas || [];
+    state.activePersona = state.expPersona = state.personas[0]?.username || "";
     state.engineInfo = boot.engine || {};
     state.mcpToolsSpec = boot.mcp_tools_spec || [];
     state.expMcpViews = boot.ai_mcp_views || [];
@@ -1827,12 +1809,12 @@ async function init() {
     const pSel = document.getElementById("persona-select");
     const labPSel = document.getElementById("lab-persona");
     const optsHtml = state.personas.map(p =>
-      `<option value="${esc(p.username)}">${esc(p.username)} — ${esc(p.role_label)} (CS ${esc(p.strict_tenant_header)})</option>`
+      `<option value="${esc(p.username)}">${esc(p.username)} — ${esc(p.role_label)}</option>`
     ).join("");
     pSel.innerHTML = optsHtml;
     labPSel.innerHTML = optsHtml;
     pSel.value = state.activePersona;
-    labPSel.value = "gv_thilan";
+    labPSel.value = state.activePersona;
 
     const pObj = getPersonaObj();
     document.getElementById("persona-dot").style.background = pObj.badge_color || "#2563eb";

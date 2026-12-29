@@ -20,7 +20,8 @@ from assistant_core.data import _sqlite_path
 from assistant_core.relations import Relations
 from assistant_core.review import _identifier, _key_columns, _text, _words, sensitive_name
 from assistant_core.schema_import import inspect_schema
-from backend.config import BASE_DIR, PERSONA_BY_USERNAME, DemoPersona
+from backend.school_accounts import accounts, SchoolAccount
+from backend.config import BASE_DIR
 from .registry import FORBIDDEN_HIDDEN_COLUMNS
 
 
@@ -431,12 +432,12 @@ def _revision(registry, ddl):
     return tuple(hashlib.sha256(path.read_bytes()).digest() for path in (registry, ddl))
 
 
-def get_reader(catalog: dict, persona: DemoPersona, *, authenticated_subject: str | None = None) -> SchemaReader | None:
+def get_reader(catalog: dict, persona: SchoolAccount, *, authenticated_subject: str | None = None) -> SchemaReader | None:
     """The external subject must come from trusted, independent server authentication."""
     try:
         demo = 'MCP_SCHEMA_CONFIG' not in os.environ
         subject = persona.username if demo else authenticated_subject
-        if not subject or not persona.is_active or PERSONA_BY_USERNAME.get(persona.username) != persona:
+        if not subject or not persona.is_active or accounts().get(persona.username) != persona:
             return None
         if catalog['dialect'] != 'sqlite':
             candidates = catalog.get('candidates', ())

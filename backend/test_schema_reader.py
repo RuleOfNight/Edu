@@ -12,16 +12,17 @@ from unittest.mock import patch
 
 from assistant_core.dialect import detect
 from assistant_core.schema_import import inspect_schema
-from backend.config import PERSONA_BY_USERNAME
+from backend.school_fixtures import fixture_account, fake_directory
 from backend.mcp_middleware.schema_reader import demo_schema, get_reader
 
 
-ADMIN = PERSONA_BY_USERNAME['gd_minhtri']
+ADMIN = fixture_account('gd_minhtri', uid=4, role='GROUP_DIRECTOR', pairs=((101, 4), (102, 7)))
 TOTAL = dict(table='orders', metric='sum', column='amount', group_by='branches.name')
 
 
 class DemoTests(unittest.TestCase):
     def setUp(self):
+        self.accounts = fake_directory(self)
         environment = patch.dict(os.environ)
         environment.start()
         self.addCleanup(environment.stop)
@@ -34,13 +35,13 @@ class DemoTests(unittest.TestCase):
         cases = [('gd_minhtri', [('Hà Nội', 400000), ('Đà Nẵng', 500000)], 4),
                  ('gv_thilan', [('Hà Nội', 400000)], 2), ('gv_quochung', [('Cần Thơ', 999999)], 1)]
         for username, expected, count in cases:
-            reader = get_reader(self.catalog, PERSONA_BY_USERNAME[username])
+            reader = get_reader(self.catalog, self.accounts[username])
             actual = reader.local_answer('Tổng doanh thu theo chi nhánh?')['tables'][0]
             self.assertEqual(actual['rows'], [{'branches.name': name, 'sum_amount': v} for name, v in expected])
             self.assertEqual(reader.local_answer('Có bao nhiêu đơn hàng?')['tables'][0]['rows'], [{'count': count}])
             self.assertTrue(all(reader.local_answer(q) for q in reader.questions))
             self.assertEqual(reader.query(TOTAL), actual)
-        for persona in [replace(ADMIN, user_id=-1), PERSONA_BY_USERNAME['gv_bikhoa'], PERSONA_BY_USERNAME['tts_ducminh']]:
+        for persona in [replace(ADMIN, user_id=-1), replace(ADMIN, is_active=False), self.accounts['tts_ducminh']]:
             self.assertIsNone(get_reader(self.catalog, persona))
 
     def test_local_plan_and_render_do_not_execute_a_query(self):
@@ -110,6 +111,7 @@ SUBJECT = 'subject-from-middleware'
 
 class ExternalTests(unittest.TestCase):
     def setUp(self):
+        self.accounts = fake_directory(self)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
@@ -151,7 +153,7 @@ class ExternalTests(unittest.TestCase):
         self.assertEqual(reader.catalog['tables'][0]['metrics'], ['watts'])
         self.assertNotIn('password', str(reader.catalog))
         self.assertEqual(reader.query(self.args)['rows'], [{'sum_watts': 12.5}])
-        self.assertEqual(self.reader(persona=PERSONA_BY_USERNAME['gv_thilan']).query(self.args)['rows'], [{'sum_watts': 12.5}])
+        self.assertEqual(self.reader(persona=self.accounts['gv_thilan']).query(self.args)['rows'], [{'sum_watts': 12.5}])
         self.assertEqual(self.reader('second').query(self.args)['rows'], [{'sum_watts': 25.0}])
         self.assertEqual(reader.local_answer('Trung bình công suất?')['tables'][0]['rows'], [{'avg_watts': 6.25}])
         self.assertEqual(reader.local_answer('Đếm readings')['tables'][0]['rows'], [{'count': 2}])

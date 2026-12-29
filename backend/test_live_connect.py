@@ -11,6 +11,7 @@ from unittest.mock import patch
 import httpx
 
 from backend import live_schema
+from backend.school_fixtures import fake_directory
 from backend.app import app
 
 ORIGIN = 'http://127.0.0.1:8000'
@@ -25,6 +26,7 @@ SECRET = 'private-not-a-real-password'
 
 class LiveConnectTests(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        fake_directory(self)
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)

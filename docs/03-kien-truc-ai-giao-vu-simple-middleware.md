@@ -91,7 +91,7 @@ Một học sinh có thể có điểm ở nhiều môn. Muốn đếm học sin
 
 ## 4. AI chọn công cụ và cách tính như thế nào?
 
-AI dựa vào câu hỏi, các lượt trao đổi còn hợp lệ và danh mục bảng được cấp quyền để chọn cách trả lời. Khi quyền thay đổi, ứng dụng ngừng đưa lịch sử thuộc phạm vi cũ vào ngữ cảnh. Nếu đổi tài khoản, hãy mở phiên mới.
+Máy chủ chỉ lọc danh mục nguồn theo quyền của tài khoản. AI dựa vào câu hỏi, các lượt trao đổi còn hợp lệ và mô tả nguồn để tự chọn bảng. Máy chủ không xếp hạng hay chỉ định bảng theo câu hỏi. Khi AI gửi SQL, máy chủ kiểm tra câu lệnh, bảng và cột. ClickHouse áp dụng RLS trước khi tổng hợp. Khi quyền thay đổi, ứng dụng ngừng đưa lịch sử thuộc phạm vi cũ vào ngữ cảnh. Nếu đổi tài khoản, hãy mở phiên mới.
 
 Với câu hỏi “Em nào lớp tôi có điểm thấp nhất?”, điểm một môn và trung bình các môn có thể cho hai kết quả khác nhau. Câu trả lời cần nêu rõ lớp, kỳ, cách tính và số môn có dữ liệu. Xếp loại `CĐ` thuộc thang đánh giá bằng chữ, không thể quy thành điểm số 0. Đây là ví dụ để kiểm tra câu trả lời, không phải công thức cố định cho mọi câu hỏi.
 
@@ -99,15 +99,23 @@ Với câu hỏi “Em nào lớp tôi có điểm thấp nhất?”, điểm m�
 
 | Công cụ | Khi nào dùng |
 |---|---|
-| `describe_data` | Xem bảng được phép đọc, ý nghĩa cột, đơn vị hoặc định nghĩa nghiệp vụ theo tên. |
+| `describe_data` | Xem tóm tắt các nguồn được phép đọc, tra cấu trúc bảng và gợi ý khóa nối hoặc tra quy ước theo tên. |
 | `get_my_scope` | Kiểm tra cơ sở, lớp và môn được phân công. |
 | `find_entities` | Tra tên và mã khi cần phân biệt các đối tượng trùng tên. |
 | `query_data` | Truy vấn và tổng hợp dữ liệu. Dùng `show_table: false` để ẩn bảng thăm dò khỏi câu trả lời. |
 | `search_knowledge_rag` | Tìm quy định và văn bản trong phạm vi được phép. |
 
+### Thử `describe_data` trong mục Công cụ MCP
+
+1. Chọn `describe_data`, giữ nguyên `{}` rồi chạy để xem tóm tắt tất cả nguồn tài khoản được đọc.
+2. Nếu có quyền trên cả hai bảng, thử `{"tables":["org_hierarchy","subject_scores"]}` để xem mô tả cột, kiểu dữ liệu, đơn vị và gợi ý khóa nối khi có. AI có thể chọn một bảng duy nhất nếu đã đủ dữ liệu.
+3. Thử `{"definitions":["distinct_students"]}` để xem quy ước đếm học sinh theo tên.
+
+Trong chat Học vụ, thử hỏi “Lớp 10A2 có bao nhiêu học sinh đang theo học?” rồi hỏi “Có bao nhiêu em lớp đó đã có điểm Toán trong học kỳ 1?” Với cùng cơ sở và năm học, `org_hierarchy.active_student_count` cho biết sĩ số, kể cả học sinh chưa có điểm. Để kiểm tra câu thứ hai, lọc `subject_scores` theo lớp, môn và kỳ, rồi đếm các `student_id` khác nhau có `tx_count > 0` hoặc `gk IS NOT NULL` hoặc `ck IS NOT NULL`. Dòng tạo sẵn cho học sinh chưa có điểm không được tính. Hai kết quả có thể khác nhau.
+
 ### Thử `describe_data` bằng PowerShell
 
-Menu thử công cụ hiện có 4 lựa chọn. Để xem mô tả cột qua `describe_data`, chạy đoạn sau khi cổng 8000 hoạt động.
+Khi máy chủ chạy ở cổng 8000, dùng ví dụ sau để xem mô tả cột của một bảng.
 
 ```powershell
 $body = @{

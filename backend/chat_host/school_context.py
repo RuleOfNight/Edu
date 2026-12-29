@@ -1,7 +1,7 @@
 """Verified assignment context for the current school data source."""
 from typing import Any
 
-from backend.config import DemoPersona
+from backend.school_accounts import SchoolAccount
 
 HOMEROOM_DOMAINS = {
     "diem_hs_kqht",
@@ -13,41 +13,7 @@ HOMEROOM_DOMAINS = {
 }
 
 
-def _resolve_user_addressing(persona: DemoPersona) -> str:
-    """Derives natural Vietnamese pronoun & salutation strictly from `(role_code, gender, full_name)`."""
-    role = (persona.role_code or "").upper()
-    gender = (getattr(persona, "gender", "") or "").strip().lower()
-    raw_name = (persona.full_name or "").strip()
-    clean_name = raw_name
-    for prefix in ("TS.", "ThS.", "PGS.", "GS.", "Thầy ", "Cô ", "Anh ", "Chị ", "Ông ", "Bà "):
-        if clean_name.startswith(prefix):
-            clean_name = clean_name[len(prefix):].strip()
-    clean_name = clean_name.split("(")[0].strip()
-    given_name = clean_name.split()[-1] if clean_name else ""
-
-    if role == "STUDENT":
-        return f'xưng "mình", gọi "bạn {given_name}" (phong cách thân thiện, hỗ trợ học tập)'.strip()
-    if role == "PARENT":
-        honor = "Anh" if gender == "male" else ("Chị" if gender == "female" else "Phụ huynh")
-        return f'xưng "em", gọi "{honor} {given_name}" (phong cách lịch sự, đồng hành cùng phụ huynh)'.strip()
-    if role in ("TEACHER", "PRINCIPAL", "VICE_PRINCIPAL", "HOMEROOM_TEACHER"):
-        honor = "Thầy" if gender == "male" else ("Cô" if gender == "female" else "Thầy/Cô")
-        tone = "báo cáo điều hành ngắn gọn cho Ban Giám hiệu" if role in ("PRINCIPAL", "VICE_PRINCIPAL") else "hỗ trợ giảng dạy/chủ nhiệm sát học sinh"
-        return f'xưng "em", gọi "{honor} {given_name}" ({tone})'
-    if role in ("GROUP_DIRECTOR", "DIRECTOR", "CEO"):
-        honor = "Thầy" if (gender == "male" and raw_name.startswith("Thầy")) else ("Anh" if gender == "male" else ("Chị" if gender == "female" else "Anh/Chị"))
-        return f'xưng "em", gọi "{honor} {given_name}" (phong cách báo cáo điều hành tổng quan đa cơ sở/tập đoàn)'
-    # ACADEMIC_STAFF, PROG_COORD, ADMIN, etc.
-    if raw_name.startswith("Cô "):
-        honor = "Cô"
-    elif raw_name.startswith("Thầy "):
-        honor = "Thầy"
-    else:
-        honor = "Anh" if gender == "male" else ("Chị" if gender == "female" else "Anh/Chị")
-    return f'xưng "em", gọi "{honor} {given_name}" (phong cách phối hợp nghiệp vụ học vụ chuyên nghiệp)'
-
-
-def build_scope_note(scope: Any, persona: DemoPersona) -> str:
+def build_scope_note(scope: Any, persona: SchoolAccount) -> str:
     """Supply the verified assignments. Resolve individual class names on demand."""
     schools: dict[int, str] = {}
     broad_grants: list[str] = []
@@ -83,11 +49,9 @@ def build_scope_note(scope: Any, persona: DemoPersona) -> str:
                     subject_pairs.append(lbl)
 
     school_txt = ", ".join(f"{sid}:{sname}" for sid, sname in sorted(schools.items()))
-    gender_lbl = {"male": "Nam", "female": "Nữ"}.get((getattr(persona, "gender", "") or "").lower(), "Không rõ")
-    addressing = _resolve_user_addressing(persona)
     parts = [
-        f"Hồ sơ: {persona.full_name} | Vai trò: {persona.role_code} ({persona.role_label}) | Giới tính: {gender_lbl}",
-        f"Cách xưng hô chuẩn: {addressing}",
+        f"Hồ sơ: {persona.full_name} | Vai trò: {persona.role_label} ({persona.role_code})",
+        "Xưng hô trung tính, không suy đoán giới tính hay chức danh.",
         f"Năm học hiện tại: school_year_id={scope.school_year_id} | Học kỳ mặc định: term_id={scope.default_term_id} | Cơ sở: {school_txt}",
     ]
     if broad_grants:

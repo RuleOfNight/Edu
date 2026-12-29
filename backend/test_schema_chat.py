@@ -13,6 +13,7 @@ import httpx
 from fastapi import HTTPException
 
 from backend import live_schema as live
+from backend.school_fixtures import fake_directory
 from backend.app import app
 from backend.company_docs import CompanyDocuments
 
@@ -36,7 +37,8 @@ def events(response):
 
 class SchemaChatTests(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://test')
+        fake_directory(self)
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://127.0.0.1')
         self.addAsyncCleanup(self.client.aclose)
         self.school = self.mock('backend.app.handle_chat_request', new_callable=AsyncMock)
         self.model = self.mock('backend.chat_host.application.run_model', new_callable=AsyncMock)
@@ -118,7 +120,7 @@ class SchemaChatTests(IsolatedAsyncioTestCase):
         self.assertNotIn('password_hash', body['answer'])
         for private in ('raw-value', 'private-comment', 'never-executed', 'CREATE TABLE'):
             self.assertNotIn(private, str(live._CONNECTIONS) + repr(body) + repr(info))
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://test') as other:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://127.0.0.1') as other:
             self.assertIsNone((await other.get(PREFIX + '/connection')).json()['schema_id'])
             self.assertEqual((await other.post(CHAT, json=payload)).status_code, 404)
         self.model.assert_not_awaited()
@@ -128,7 +130,8 @@ class SchemaChatTests(IsolatedAsyncioTestCase):
         first = await self.connect()
         payload = {**MESSAGE, **MODEL, 'schema_id': first['schema_id']}
         await self.denied({**payload, 'persona': 'gd_minhtri'}, 403)
-        await self.denied(payload, 403, headers={'Origin': 'https://evil.test'}, invalid=False)
+        for url in (CHAT, STREAM):
+            self.assertEqual((await self.client.post(url, json=payload, headers={'Origin': 'https://evil.test'})).status_code, 403)
         with patch.dict(app.state._state, {'mcp_session': object()}):
             await self.denied(payload, 403)
             self.assertEqual((await self.client.post(PREFIX + '/connect', json=CONNECT)).status_code, 403)
@@ -163,7 +166,7 @@ class SchemaChatTests(IsolatedAsyncioTestCase):
         payload = {**MESSAGE, 'schema_id': info['schema_id'], 'message': 'Tổng doanh thu theo chi nhánh?',
                    'mcp_schema_subject': 'admin', 'authenticated_subject': 'gd_minhtri'}
         result = await self.client.post(CHAT, json=payload, headers={'X-MCP-Schema-Subject': 'admin'})
-        self.assertEqual(result.json()['tables'], [])
+        self.assertEqual(result.status_code, 403)
         self.assertNotIn('400000', result.text)
         with patch('backend.mcp_middleware.schema_reader.get_reader') as reader:
             reader.return_value = None
@@ -320,7 +323,7 @@ class SchemaChatTests(IsolatedAsyncioTestCase):
                 await app(scope, receive, send)
 
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=verified_app),
-                                         base_url='https://test') as client:
+                                         base_url='https://127.0.0.1') as client:
                 info = (await client.post(PREFIX + '/connect', json={**CONNECT, 'sql': ddl})).json()
                 self.assertEqual(info['kind'], 'data')
                 payload = {**MESSAGE, 'schema_id': info['schema_id'], 'message': 'Tổng doanh thu?'}

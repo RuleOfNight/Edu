@@ -21,9 +21,11 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from backend.analytics_engine import engine
 from backend.chat_host.knowledge import SEARCH_DOCUMENTS, bind_documents
+from backend.config import SCHOOL_SESSION
 from backend.mcp_middleware.ast_firewall import parse_and_validate_sql
 from backend.mcp_middleware.auth_header import (
     ImmutableExecutionScope,
@@ -49,11 +51,15 @@ router = APIRouter(tags=["MCP Policy & Query Middleware (All-in-ClickHouse v5)"]
 MCP_TOOLS_SPEC: list[dict[str, Any]] = [
     {
         "name": "describe_data",
-        "description": "query: search authorized sources by topic in Vietnamese or column name; includes candidate join keys. Without arguments list authorized sources. tables: field meanings and units. definitions: retrieve specific named rules, optionally scoped to tables.",
+        "description": (
+            "Call with {} to list all authorized tables, summaries and definition labels. "
+            "Choose exact names in tables for full columns, meanings, units and possible join keys. "
+            "Check key uniqueness and grain before joining. Use definitions for named rules, "
+            "optionally scoped to the selected tables."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type":"string", "maxLength":512},
                 "tables": {"type": "array", "items": {"type": "string"}},
                 "definitions": {"type": "array", "items": {"type": "string"}},
             },
@@ -621,7 +627,7 @@ async def mcp_jsonrpc_endpoint(request: Request) -> JSONResponse:
     t_req0 = time.perf_counter()
     auth_hdr = request.headers.get("authorization")
     tenant_hdr = request.headers.get("x-strict-tenant")
-    debug_hdr = request.headers.get("x-debug-inspector", "1").strip()
+    debug_hdr = request.headers.get("x-debug-inspector", "0").strip()
 
     try:
         body = await request.json()
@@ -653,7 +659,7 @@ async def mcp_jsonrpc_endpoint(request: Request) -> JSONResponse:
 
     # Step 1: Authenticate via `auth_header.py` (signed identity) & bind ContextVar!
     try:
-        loaded_scope = authenticate_and_load_scope(auth_hdr, tenant_hdr, engine)
+        loaded_scope = await run_in_threadpool(authenticate_and_load_scope, auth_hdr, tenant_hdr, engine)
     except MiddlewareError as exc:
         total_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)
         audit_id = record_audit_event(
@@ -685,11 +691,23 @@ async def mcp_jsonrpc_endpoint(request: Request) -> JSONResponse:
             },
         )
 
+    response = await _run_authorized(loaded_scope, method, params, rpc_id, debug_hdr, t_req0)
+    # Revalidate the signed identity and the policy before any tool results leave MCP.
+    try:
+        with bind_execution_scope(loaded_scope):
+            await run_in_threadpool(authenticate_and_load_scope, auth_hdr, tenant_hdr, engine)
+    except MiddlewareError as exc:
+        return JSONResponse(status_code=exc.http_status, content={
+            'jsonrpc': '2.0', 'id': rpc_id, 'error': {'code': -32003, 'message': exc.message,
+            'data': {'blocked_stage': exc.stage, 'http_status': exc.http_status}}})
+    return response
+
+
+async def _run_authorized(loaded_scope, method, params, rpc_id, debug_hdr, t_req0):
     with bind_execution_scope(loaded_scope):
         scope = get_current_scope()
-        # Production Inspector Visibility Control:
-        # Expose `sql_after` / `bound_params` ONLY when caller holds `can_debug_inspector` OR Demo Inspector toggle (`debug_hdr != "0"`)
-        show_debug_sql = (debug_hdr != "0") or scope.can_debug_inspector
+        # The local demo session is bound by the backend, never by a caller header.
+        show_debug_sql = scope.can_debug_inspector or (bool(SCHOOL_SESSION.get()) and debug_hdr == '1')
 
         allowed = authorized_tables(scope)
         doc_scope = bind_documents('school', getattr(scope, 'username', None)) if has_school_context(allowed) else None
@@ -773,12 +791,17 @@ async def mcp_jsonrpc_endpoint(request: Request) -> JSONResponse:
             elif tool_name == "describe_data":
                 requested = arguments.get("tables", [])
                 definitions = arguments.get("definitions", [])
-                query = arguments.get('query', '')
-                if not isinstance(query,str) or len(query)>512 or set(arguments) - {"tables", "definitions", "query"} or not all(isinstance(items, list) and all(isinstance(t, str) for t in items)
-                           for items in (requested, definitions)):
+                # Older clients may send query. Validate its original bounds, then ignore it.
+                legacy_query = arguments.get("query", "")
+                if (
+                    not isinstance(legacy_query, str) or len(legacy_query) > 512
+                    or set(arguments) - {"tables", "definitions", "query"}
+                    or not all(isinstance(items, list) and all(isinstance(t, str) for t in items)
+                               for items in (requested, definitions))
+                ):
                     return JSONResponse(status_code=400, content={"jsonrpc": "2.0", "id": rpc_id,
                         "error": {"code": -32602, "message": "tables and definitions must be arrays of names"}})
-                payload = describe_data(allowed, requested, definitions, query.strip())
+                payload = describe_data(allowed, requested, definitions)
                 count = len(payload["tables"])
             else:
                 payload = scope.to_public_scope_payload(data_version_at=engine.last_sync_at)

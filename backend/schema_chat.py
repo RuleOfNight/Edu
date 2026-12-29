@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import nullcontext
 from time import perf_counter
 
 from fastapi import HTTPException
@@ -13,6 +14,7 @@ from backend import live_schema
 from backend.chat_host import application
 from backend.config import DEFAULT_LLM_MODEL
 from backend.mcp_middleware.schema_session import SchemaSession
+from backend.mcp_middleware.auth_header import bind_execution_scope, check_current, school_scope, MiddlewareError
 
 _ERROR = 'Không thể xử lý câu hỏi. Kiểm tra nguồn dữ liệu và mô hình rồi thử lại.'
 # A browser-supplied key must never go to an arbitrary host or a process-level override.
@@ -66,15 +68,16 @@ class _LiveSession(SchemaSession):
         return result
 
 
-async def _answer(request, req, connection, persona, reader, model, school_chat, emit):
+async def _answer(request, req, connection, persona, reader, model, school_chat, emit, activity):
     if model is None:
         from backend.local_chat import local_reply
-        return await local_reply(request, req, persona, connection, reader)
+        return await local_reply(request, req, persona, connection, reader, activity=activity)
     if connection is None or connection['kind'] == 'school':
         # Bound school sessions never share history with a browser-selected session ID.
         session = connection['school_session'] if connection else req.session_id or f'sk_demo_session_{persona.username}'
         return await school_chat(app=request.app, persona=persona, session_id=session, message=req.message,
-                                 llm_config=model, debug_inspector=not connection and req.debug_inspector, emit=emit)
+                                 llm_config=model, debug_inspector=not connection and req.debug_inspector,
+                                 emit=emit, activity=activity)
     catalog = reader.catalog if reader else connection['catalog']
     scope = live_schema.document_scope(connection, persona, reader)
     tools = dict(space=scope[0], subject=scope[1]) if scope else {}
@@ -84,7 +87,7 @@ async def _answer(request, req, connection, persona, reader, model, school_chat,
         session = await run_in_threadpool(SchemaSession, catalog, reader=reader, **tools)
     context = await run_in_threadpool(session.context, req.message)
     return await application.ask_application(client=session, message=req.message, model=model,
-                                             context=context, emit=None)
+                                             context=context, emit=None, activity=activity)
 
 
 async def dispatch_chat(request, req, school_chat, emit=None):
@@ -98,15 +101,29 @@ async def dispatch_chat(request, req, school_chat, emit=None):
     else:
         connection, persona, reader = None, live_schema.default_persona(request, req.persona), None
     model = _model(req)
+    school = connection is None or connection['kind'] == 'school'
+    try:
+        grant = await run_in_threadpool(school_scope, persona) if school else None
+    except MiddlewareError as exc:
+        raise HTTPException(exc.http_status, exc.message) from None
+
+    # Debug packets contain tool rows. Hold them until the same final check as the answer.
+    packets = []
+    # Bound sessions may stream public actions only. All other output stays behind the recheck.
+    activity = application.PublicProgress(emit, model['api_key'] if model else '')
 
     async def progress(event, data):
-        if event in ('thinking_step', 'wire_log') and not _has_key(data, model):
-            await emit(event, data)
+        if event == 'wire_log' and req.debug_inspector and not _has_key(data, model):
+            packets.append(data)
+        elif event == 'thinking_step':
+            await activity(event, data)
 
     try:
-        # Delay rows, citations and answers until the binding has been checked again.
-        result = await _answer(request, req, connection, persona, reader, model, school_chat,
-                               progress if emit and connection is None else None)
+        with bind_execution_scope(grant) if grant else nullcontext():
+            result = await _answer(request, req, connection, persona, reader, model, school_chat,
+                                   progress if emit and connection is None else None, activity)
+    except MiddlewareError as exc:
+        raise HTTPException(exc.http_status, exc.message) from None
     except Exception:
         # Provider failures may contain SQL, authentication headers or the original request.
         raise HTTPException(502, _ERROR) from None
@@ -115,6 +132,11 @@ async def dispatch_chat(request, req, school_chat, emit=None):
             await _recheck(snapshot, reader)
         else:
             live_schema.default_persona(request, req.persona)
+        if grant:
+            try:
+                await run_in_threadpool(check_current, grant)
+            except MiddlewareError as exc:
+                raise HTTPException(exc.http_status, exc.message) from None
     try:
         tables = result.get('tables', [])
         answer = result['answer']
@@ -138,8 +160,11 @@ async def dispatch_chat(request, req, school_chat, emit=None):
         raise HTTPException(502, _ERROR) from None
     # Only school answers can be reported. Other sources have no one here to review them.
     if connection is None:
+        payload['history_key'] = grant.scope_fingerprint
         payload['answer_id'] = remember(persona.username, req.message.strip(), result)
     if emit:
+        for packet in packets:
+            await emit('wire_log', packet)
         await emit('thinking_done', {'total_ms': payload['total_duration_ms'],
                                      'failed': bool(payload['usage'].get('finish_failed'))})
         if tables:

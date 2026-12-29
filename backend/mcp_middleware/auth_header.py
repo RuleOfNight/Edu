@@ -2,23 +2,26 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import time
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterator
+from types import MappingProxyType
 
 from cachetools import TTLCache
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
-from typing import Literal
 
 from backend import rls
 from backend.analytics_engine import ClickHouseAllInEngine, engine as default_engine
-from backend.config import DEFAULT_ACTIVE_TERM_ID, SCHOOL_YEAR_LABEL, verify_app_jwt
+from backend.config import DEFAULT_ACTIVE_TERM_ID, verify_app_jwt, mint_app_jwt
+from backend.school_accounts import accounts, invalidate_accounts
 from backend.mcp_middleware.registry import VIRTUAL_TABLE_TO_DOMAINS, VIRTUAL_TABLES
 
-_ORG_CACHE: TTLCache = TTLCache(maxsize=512, ttl=30)
+_SCOPES = TTLCache(maxsize=512, ttl=300)
+_LOCK = threading.RLock()
+_LOADERS = [threading.Lock() for _ in range(64)]
+_generation = 0
 
 _REQUEST_SCOPE_CTX: ContextVar["ImmutableExecutionScope | None"] = ContextVar(
     "mcp_immutable_execution_scope",
@@ -27,7 +30,11 @@ _REQUEST_SCOPE_CTX: ContextVar["ImmutableExecutionScope | None"] = ContextVar(
 
 
 def invalidate_scope_cache() -> None:
-    _ORG_CACHE.clear()
+    global _generation
+    with _LOCK:
+        _generation += 1
+        _SCOPES.clear()
+        invalidate_accounts()
 
 
 class MiddlewareError(Exception):
@@ -66,49 +73,12 @@ class ScopeGrant:
 
 
 
-class Permission(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    school_id: PositiveInt = Field(le=2**32-1)
-    user_id: PositiveInt
-    school_name: str = ""
-    domains: list[str] = Field(min_length=1)
-    grant_level: Literal["GROUP", "SCHOOL", "EDU_LEVEL", "PROGRAM", "GRADE", "CLASS", "MOVING"]
-    edu_level_code: str = ""
-    program_id: int = Field(default=0, ge=0, lt=2**32)
-    program_name: str = ""
-    grade_level_num: int = Field(default=-99, ge=-32768, le=32767)
-    classroom_id: int = Field(default=0, ge=0, lt=2**32)
-    classroom_name: str = ""
-    moving_group_id: str = ""
-    moving_group_name: str = ""
-    subject_id: int = Field(default=0, ge=0, lt=2**32)
-    subject_name: str = ""
-
-
-class DemoPermissionSeed(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    year: PositiveInt
-    permissions: list[Permission]
-
-    def expand(self, year, pairs) -> tuple[ScopeGrant, ...]:
-        if self.year != year:
-            raise ValueError("Wrong seed year")
-        grants = []
-        known = {d for ds in VIRTUAL_TABLE_TO_DOMAINS.values() for d in ds} - {"__any__"}
-        for g in self.permissions:
-            if (g.school_id, g.user_id) not in pairs:
-                continue
-            required = {"PROGRAM": g.program_id, "CLASS": g.classroom_id,
-                        "EDU_LEVEL": g.edu_level_code, "GRADE": g.grade_level_num != -99,
-                        "MOVING": g.moving_group_id}
-            if not required.get(g.grant_level, True):
-                raise ValueError("Missing restriction")
-            for domain in g.domains:
-                if domain not in known:
-                    raise ValueError("Unknown domain")
-                grants.append(ScopeGrant(identity_key=f"{g.school_id}:{g.user_id}", domain=domain,
-                                         **g.model_dump(exclude={"domains"})))
-        return tuple(grants)
+def table_grants(grants, name):
+    """A class headcount or rollup has no group ID to match a MOVING grant."""
+    domains = VIRTUAL_TABLE_TO_DOMAINS.get(name, ())
+    return tuple(g for g in grants
+                 if (g.domain in domains or '__any__' in domains)
+                 and (g.grant_level != 'MOVING' or name not in ('hierarchy_rollup', 'org_hierarchy')))
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,10 +95,11 @@ class ImmutableExecutionScope:
     identity_pairs: tuple[tuple[int, int], ...]    # ((school_id, local_user_id), ...)
     uid_keys: tuple[str, ...]                      # ("101:9101", "102:9201", ...)
     active_school_ids: tuple[int, ...]             # (101, 102, 103)
-    jwt_header: dict[str, Any]
-    jwt_claims: dict[str, Any]
+    year_label: str
+    revision: str
+    generation: int
     grants: tuple[ScopeGrant, ...]
-    org_tree_summary: tuple[dict[str, Any], ...]
+    org_tree_summary: tuple[MappingProxyType, ...]
     scope_fingerprint: str
     scope_cache_hit: bool
     load_duration_ms: float
@@ -145,21 +116,14 @@ class ImmutableExecutionScope:
     def scope_hash(self) -> str:
         return self.scope_fingerprint
 
+    def grants_for_vtable(self, vtable_name: str) -> tuple[ScopeGrant, ...]:
+        return table_grants(self.grants, vtable_name)
+
     def allowed_school_ids_for_vtable(self, vtable_name: str) -> list[int]:
-        req_domains = VIRTUAL_TABLE_TO_DOMAINS.get(vtable_name, [])
-        if not req_domains:
-            return []
-        if "__any__" in req_domains:
-            return sorted({g.school_id for g in self.grants})
-        dom_set = set(req_domains)
-        return sorted({g.school_id for g in self.grants if g.domain in dom_set})
+        return sorted({g.school_id for g in self.grants_for_vtable(vtable_name)})
 
     def describe_vtable_scope(self, vtable_name: str) -> str:
-        req_domains = VIRTUAL_TABLE_TO_DOMAINS.get(vtable_name, [])
-        if "__any__" in req_domains:
-            matched = list(self.grants)
-        else:
-            matched = [g for g in self.grants if g.domain in set(req_domains)]
+        matched = self.grants_for_vtable(vtable_name)
         if not matched:
             return "Không có quyền"
 
@@ -249,7 +213,6 @@ class ImmutableExecutionScope:
         ]
 
         return {
-            "sso_subject": self.sso_subject,
             "username": self.username,
             "full_name": self.full_name,
             "role_code": self.role_code,
@@ -257,7 +220,7 @@ class ImmutableExecutionScope:
                 {"school_id": s, "local_account_id": u} for s, u in self.identity_pairs
             ],
             "school_year_id": self.school_year_id,
-            "school_year_label": SCHOOL_YEAR_LABEL,
+            "school_year_label": self.year_label,
             "default_academic_term_id": self.default_term_id,
             "grant_levels": sorted({g.grant_level for g in self.grants}),
             "campus_hierarchy_summary": campus_summaries,
@@ -273,7 +236,6 @@ class ImmutableExecutionScope:
         return {
             "user_id": self.user_id,
             "username": self.username,
-            "sso_subject": self.sso_subject,
             "full_name": self.full_name,
             "role_code": self.role_code,
             "identity_pairs": [{"school_id": s, "account_id": u} for s, u in self.identity_pairs],
@@ -281,11 +243,9 @@ class ImmutableExecutionScope:
             "active_school_ids": list(self.active_school_ids),
             "school_year_id": self.school_year_id,
             "can_debug_inspector": self.can_debug_inspector,
-            "jwt_header": self.jwt_header,
-            "jwt_claims": self.jwt_claims,
             "db_principal_used": "mcp_auth_reader / ai_core.permission",
             "scope_fingerprint": self.scope_fingerprint,
-            "scope_cache_hit": False,
+            "scope_cache_hit": self.scope_cache_hit,
             "org_cache_hit": self.scope_cache_hit,
             "permission_source": "ai_core.permission",
             "query_principal": self.db_user,
@@ -334,6 +294,14 @@ def bind_execution_scope(scope: ImmutableExecutionScope) -> Iterator[ImmutableEx
         _REQUEST_SCOPE_CTX.reset(token)
 
 
+def require_same_scope(scope):
+    """Nested MCP calls may narrow neither the identity nor change a turn's revision."""
+    bound = _REQUEST_SCOPE_CTX.get()
+    if bound is not None and bound.scope_fingerprint != scope.scope_fingerprint:
+        raise MiddlewareError('Quyền đã thay đổi. Hãy hỏi lại.', stage='STEP_1_AUTH_SCOPE')
+    return scope
+
+
 def authenticate_and_load_scope(
     authorization_header: str | None,
     strict_tenant_header: str | None,
@@ -351,79 +319,93 @@ def authenticate_and_load_scope(
     raw_jwt = authorization_header.split(" ", 1)[1].strip()
 
     try:
-        jwt_header, jwt_claims = verify_app_jwt(raw_jwt, strict_tenant_header)
+        _, claims = verify_app_jwt(raw_jwt, strict_tenant_header)
     except ValueError as exc:
         raise MiddlewareError(str(exc), stage="STEP_1_AUTH_SCOPE", http_status=401) from exc
 
-    uid = int(jwt_claims["uid"])
-    primary_school_id = int(jwt_claims["school_id"])
-    school_year_id = int(jwt_claims["school_year_id"])
-    sso_subject = str(jwt_claims.get("sub", ""))
-    username = str(jwt_claims.get("username", f"uid_{uid}"))
-    full_name = str(jwt_claims.get("full_name", username))
-    role_code = str(jwt_claims.get("role_code", "UNKNOWN"))
-    can_debug = bool(jwt_claims.get("can_debug_inspector", False))
+    # Validate the ticket and tenant header on every call, even on a cache hit.
+    sid = claims.get('sid') or claims.get('jti') or hashlib.sha256(raw_jwt.encode()).hexdigest()
+    if (not isinstance(sid, str) or not claims.get('is_active', True)
+            or not isinstance(claims.get('username'), str) or not claims['sub']):
+        raise MiddlewareError('Tài khoản không hoạt động.', stage='STEP_1_AUTH_SCOPE')
+    pairs = tuple(sorted((m['school_id'], m['account_id']) for m in claims['memberships']))
+    tenants = set(claims['_verified_requested_schools'])
+    selected = tuple(p for p in pairs if p[0] in tenants)
+    session = eng, sid
+    # Serialize misses within a session, including switches to a different account.
+    with _LOADERS[hash(session) % len(_LOADERS)]:
+        try:
+            with _LOCK:
+                generation = _generation
+            version = eng.authorization_version()
+            account = accounts(eng, version).get(claims['username'])
+            if (not account or not account.is_active or account.sso_subject != claims['sub']
+                    or account.memberships != pairs or account.user_id != claims['uid']
+                    or account.school_year_id != claims['school_year_id']
+                    or account.school_id != claims['school_id']):
+                raise MiddlewareError('Tài khoản hoặc cơ sở đã thay đổi.', stage='STEP_1_AUTH_SCOPE')
+            key = account, selected, version, generation
+            with _LOCK:
+                prior = _SCOPES.get(session)
+                if not prior or prior[0] != key:
+                    _SCOPES.pop(session, None)
+            if prior and prior[0] == key:
+                scope = require_same_scope(prior[1])
+                eng.ensure_principal(scope.db_user)
+                with _LOCK:
+                    if generation != _generation:
+                        raise MiddlewareError('Quyền đã thay đổi.', stage='STEP_1_AUTH_SCOPE')
+                return replace(scope, scope_cache_hit=True,
+                               load_duration_ms=round((time.perf_counter()-t0)*1000, 2))
+            scope = _load(eng, account, selected, version, generation, t0)
+            check_current(scope, eng)
+            with _LOCK:
+                if generation != _generation:
+                    raise MiddlewareError('Quyền đã thay đổi.', stage='STEP_1_AUTH_SCOPE')
+                _SCOPES[session] = key, scope
+            return scope
+        except MiddlewareError:
+            raise
+        except Exception:
+            raise MiddlewareError('Không đọc được quyền ClickHouse.', stage='STEP_1_AUTH_SCOPE', http_status=503) from None
 
-    requested_schools = set(jwt_claims.get("_verified_requested_schools") or [primary_school_id])
-    raw_memberships = jwt_claims.get("memberships") or [
-        {"school_id": primary_school_id, "account_id": uid}
-    ]
 
-    active_pairs = tuple(sorted(
-        (m["school_id"], m["account_id"]) for m in raw_memberships
-        if m["school_id"] in requested_schools
-    ))
-
-    uid_keys = tuple(f"{s}:{u}" for s, u in active_pairs)
-    jwt_claims.pop("access", None)  # Legacy tickets cannot grant access.
-    if not sso_subject or not jwt_claims.get("is_active", True):
-        raise MiddlewareError("Tài khoản không hoạt động.", stage="STEP_1_AUTH_SCOPE")
-    try:
-        rows = eng.fetch_permissions(sso_subject, school_year_id, uid_keys)
-        grants = tuple(ScopeGrant(identity_key=f"{row['school_id']}:{row['user_id']}", **row)
-                       for row in rows if (row["school_id"], row["user_id"]) in active_pairs)
-    except Exception as exc:
-        raise MiddlewareError("Không đọc được quyền ClickHouse.", stage="STEP_1_AUTH_SCOPE", http_status=503) from exc
+def _load(eng, account, pairs, version, generation, start):
+    year, subject = account.school_year_id, account.sso_subject
+    keys = tuple(f'{s}:{u}' for s, u in pairs)
+    grants = tuple(ScopeGrant(identity_key=f"{row['school_id']}:{row['user_id']}", **row)
+                   for row in eng.fetch_permissions(subject, year, keys)
+                   if (row['school_id'], row['user_id']) in pairs)
     if not grants:
-        raise MiddlewareError(f"Tài khoản {username} không có quyền trong phạm vi yêu cầu.",
-                              stage="STEP_1_AUTH_SCOPE", http_status=403)
-    cache_key = (tuple(sorted({g.school_id for g in grants})), school_year_id, sso_subject, uid_keys)
-    org_rows = _ORG_CACHE.get(cache_key)
-    scope_cache_hit = org_rows is not None
-    if org_rows is None:
-        org_rows = eng.fetch_auth_org_summary(list(cache_key[0]), school_year_id)
-        _ORG_CACHE[cache_key] = org_rows
-    load_ms = round((time.perf_counter() - t0) * 1000, 2)
-
-    active_sids = tuple(sorted({g.school_id for g in grants}))
-    fp_payload = sso_subject + json.dumps(
-        [
-            [g.identity_key, g.domain, g.grant_level, g.edu_level_code, g.program_id,
-             g.grade_level_num, g.classroom_id, g.moving_group_id, g.subject_id, school_year_id]
-            for g in grants
-        ],
-        separators=(",", ":"),
+        raise MiddlewareError('Tài khoản không có quyền trong phạm vi yêu cầu.', stage='STEP_1_AUTH_SCOPE')
+    schools = tuple(sorted({g.school_id for g in grants}))
+    # The fingerprint changes even after a revoke followed by an equivalent grant.
+    fingerprint = hashlib.sha256(repr((account, pairs, grants, version, generation)).encode()).hexdigest()
+    scope = ImmutableExecutionScope(
+        user_id=account.user_id, username=account.username, sso_subject=subject,
+        full_name=account.full_name, role_code=account.role_code, primary_school_id=account.school_id,
+        school_year_id=year, year_label=account.year_label, default_term_id=DEFAULT_ACTIVE_TERM_ID,
+        can_debug_inspector=account.can_debug_inspector, identity_pairs=pairs, uid_keys=keys,
+        active_school_ids=schools, revision=version, generation=generation, grants=grants,
+        org_tree_summary=(), scope_fingerprint=fingerprint, scope_cache_hit=False,
+        load_duration_ms=round((time.perf_counter()-start)*1000, 2),
     )
-    scope_fp = hashlib.sha256(fp_payload.encode("utf-8")).hexdigest()[:20]
+    require_same_scope(scope)
+    eng.ensure_principal(scope.db_user)
+    org = eng.fetch_auth_org_summary(scope.allowed_school_ids_for_vtable('org_hierarchy'), scope)
+    return replace(scope, org_tree_summary=tuple(MappingProxyType(dict(r)) for r in org))
 
-    return ImmutableExecutionScope(
-        user_id=uid,
-        username=username,
-        sso_subject=sso_subject,
-        full_name=full_name,
-        role_code=role_code,
-        primary_school_id=primary_school_id,
-        school_year_id=school_year_id,
-        default_term_id=DEFAULT_ACTIVE_TERM_ID,
-        can_debug_inspector=can_debug,
-        identity_pairs=active_pairs,
-        uid_keys=uid_keys,
-        active_school_ids=active_sids,
-        jwt_header=jwt_header,
-        jwt_claims=jwt_claims,
-        grants=grants,
-        org_tree_summary=tuple(org_rows),
-        scope_fingerprint=scope_fp,
-        scope_cache_hit=scope_cache_hit,
-        load_duration_ms=load_ms,
-    )
+
+def check_current(scope, engine=default_engine):
+    try:
+        current = engine.authorization_version()
+    except Exception:
+        raise MiddlewareError('Không xác minh được quyền.', stage='STEP_1_AUTH_SCOPE', http_status=503) from None
+    with _LOCK:
+        if scope.generation != _generation or scope.revision != current:
+            raise MiddlewareError('Quyền đã thay đổi. Hãy hỏi lại.', stage='STEP_1_AUTH_SCOPE')
+
+
+def school_scope(account):
+    tenants = ','.join(str(s) for s, _ in account.memberships)
+    return authenticate_and_load_scope('Bearer ' + mint_app_jwt(account), tenants)

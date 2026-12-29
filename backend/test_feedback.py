@@ -8,11 +8,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend import feedback
+from backend.school_fixtures import fake_directory
 from backend.chat_host.source_line import source_line
 
 
 class FeedbackTests(TestCase):
     def setUp(self):
+        fake_directory(self)
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         path = patch.object(feedback, 'PATH', Path(folder.name) / 'feedback.sqlite')

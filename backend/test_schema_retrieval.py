@@ -1,55 +1,75 @@
-"""Regression coverage for the shared, permission-scoped schema search."""
+"""Regression coverage for permission-scoped catalogs and model-selected schema details."""
 import json
+import os
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
 from backend.chat_host import llm_agent
 from backend.chat_host.context_budget import catalog
-from backend.config import DEMO_PERSONAS
+from backend.school_fixtures import fixture_account
 from backend.mcp_middleware import auth_header, discovery, registry
 
-QUESTION = 'Thống kê HS cần follow-up tuần 20 có điểm kỹ năng dưới 5'
+HEADCOUNT = 'Sĩ số lớp 10A1 là bao nhiêu?'
+SCORES = 'Bao nhiêu học sinh lớp 10A1 đã có điểm cuối kỳ môn Toán?'
 
 
-class SchemaSearchTests(TestCase):
-    def test_two_facets_in_mcp_and_chat(self):
-        names = list(registry.VIRTUAL_TABLES)
-        data = registry.describe_data(names, [], [], QUESTION)
-        self.assertEqual(data['ranked'], registry.relevant(names, QUESTION, 3))
-        self.assertEqual(list(data['tables']), data['ranked'])
-        self.assertLessEqual(len(data['ranked']), 3)
-        self.assertIn('week_no', data['matched_columns']['weekly_remarks'])
-        self.assertIn('need_attention', data['matched_columns']['weekly_remarks'])
-        self.assertEqual(data['matched_columns']['program_rubrics'][0], 'skill_score')
-        self.assertTrue(any('student_id' in hint['candidate_ids'] for hint in data['join_hints']))
-        step = dict(tool_name='describe_data', arguments={'query': QUESTION},
-                    structured=data, llm_text=json.dumps(data))
-        compact = llm_agent._compact_tool_result_for_llm(step)
-        self.assertLessEqual(len(compact), 3200)
-        self.assertEqual(json.loads(compact)['matched_columns'], data['matched_columns'])
-
-    def test_no_results_or_unauthorized_topic(self):
-        for query in ('xyzzy987plugh', '12 34', 'followup'):
-            data = registry.describe_data(['program_rubrics'], [], [], query)
-            self.assertEqual(data['tables'], {})
-            self.assertEqual(data['ranked'], [])
-            self.assertEqual(data['matched_columns'], {})
-            self.assertEqual(data['join_hints'], [])
-        data = registry.describe_data(['weekly_remarks'], ['program_rubrics'], [], QUESTION)
-        self.assertEqual(data['ranked'], [])
-        self.assertNotIn('weekly_remarks', json.dumps(data))
-        self.assertNotIn('program_rubrics', json.dumps(data))
-
-    def test_generic_words_do_not_suggest_school_sources(self):
-        names = list(registry.VIRTUAL_TABLES)
-        for query in ('Tổng doanh thu theo chi nhánh', 'Số đơn bị hủy trong tháng',
-                      'Thong ke doanh thu quy 1', 'Tìm kiếm hóa đơn cho khách hàng'):
+class SchemaCatalogTests(TestCase):
+    def test_authorized_summaries_ignore_legacy_query(self):
+        names = [name for name in registry.VIRTUAL_TABLES if name != 'subject_scores']
+        expected = registry.describe_data(names, [], [])
+        self.assertEqual(list(expected['tables']), names)
+        for name, table in expected['tables'].items():
+            self.assertEqual(table, {'description': registry.VIRTUAL_TABLES[name]['summary']})
+        self.assertNotIn('subject_scores', json.dumps(expected))
+        self.assertNotIn('ranked', expected)
+        self.assertNotIn('matched_columns', expected)
+        self.assertFalse(expected.get('join_hints'))
+        for query in (HEADCOUNT, SCORES, 'followup', 'Tổng doanh thu theo chi nhánh', 'xyzzy987plugh'):
             with self.subTest(query=query):
-                self.assertEqual(registry.describe_data(names, [], [], query)['ranked'], [])
-        final = registry.search_schema(names, 'điểm cuối kỳ')
-        self.assertEqual(final['subject_scores'][0], 'ck')
-        self.assertTrue(registry.relevant(names, 'Điểm lớp 5A'))
+                self.assertEqual(registry.describe_data(names, [], [], query=query), expected)
+
+    def test_only_selected_permitted_tables_supply_columns_and_join_hints(self):
+        selected = ['weekly_remarks', 'program_rubrics']
+        allowed = [*selected, 'subject_scores']
+        hidden = next(name for name in registry.VIRTUAL_TABLES if name not in allowed)
+        data = registry.describe_data(allowed, [*selected, hidden, 'unknown_view'], [], query=SCORES)
+        self.assertEqual(set(data['tables']), set(selected))
+        self.assertEqual(data['definitions'], {})
+        for name in selected:
+            self.assertEqual(list(data['tables'][name]['columns']), list(registry.VIRTUAL_TABLES[name]['columns']))
+        self.assertTrue(any('student_id' in hint['candidate_ids'] for hint in data['join_hints']))
+        for hint in data['join_hints']:
+            self.assertEqual({hint['left'], hint['right']}, set(selected))
+        for name in (hidden, 'unknown_view', 'subject_scores'):
+            self.assertNotIn(name, json.dumps(data))
+        denied = registry.describe_data(allowed, [hidden], [], query=HEADCOUNT)
+        self.assertEqual(denied['tables'], {})
+        self.assertEqual(denied['definitions'], {})
+        self.assertFalse(denied.get('join_hints'))
+        single = registry.describe_data(allowed, [selected[0], hidden], [])
+        self.assertEqual(list(single['tables']), selected[:1])
+        self.assertFalse(single.get('join_hints'))
+
+    def test_unrelated_tables_have_no_join_hints(self):
+        tables = {
+            'ledger': {'columns': {'row_id': {'type': 'UInt32'}, 'amount': {'type': 'Float64'}}},
+            'journal': {'columns': {'row_id': {'type': 'String'}, 'amount': {'type': 'Float64'}}},
+        }
+        with patch.dict(registry.VIRTUAL_TABLES, tables, clear=True):
+            data = registry.describe_data(list(tables), list(tables), [])
+        self.assertEqual(set(data['tables']), set(tables))
+        self.assertFalse(data.get('join_hints'))
+
+    def test_named_definitions_stay_scoped_with_legacy_query(self):
+        key = 'hoc_sinh_yeu_nguy_co'
+        data = registry.describe_data(['subject_scores'], [], [key], query='xyzzy987plugh')
+        self.assertEqual(data['tables'], {})
+        self.assertEqual(list(data['definitions']), [key])
+        self.assertEqual(data['definitions'][key]['tables'], ['subject_scores'])
+        self.assertIn('sql_rule', data['definitions'][key])
+        self.assertEqual(registry.describe_data([], [], [key], query=SCORES)['definitions'], {})
+        self.assertEqual(registry.describe_data(['weekly_remarks'], [], [key])['definitions'], {})
 
     def test_dynamic_non_school_metadata(self):
         columns = {f'other_{i}': {'type': 'String'} for i in range(500)}
@@ -60,25 +80,28 @@ class SchemaSearchTests(TestCase):
             'private': {'description': 'thuế GTGT', 'columns': {'hidden_value': {}}},
         }
         names = ['ReceivableLedger']
-        docs = discovery.build_index(tables)
-        with patch.dict(registry.VIRTUAL_TABLES, tables, clear=True), patch.object(registry, '_INDEX', docs):
-            for text in ['receivable_ledger', 'DOI SOAT', 'hoa don']:
-                self.assertEqual(registry.relevant(names, text), names)
-            for text, key in [('ngay dao han', 'dueOn'), ('thue GTGT', 'lineVATRate'),
-                              ('line_vat_rate', 'lineVATRate'), ('lineVATRate', 'lineVATRate')]:
-                data = registry.describe_data(names, [], [], text)
-                self.assertEqual(data['ranked'], names)
-                self.assertEqual(data['matched_columns'][names[0]], [key])
-                self.assertNotIn('hidden_value', str(data))
-                self.assertTrue(data['tables'][names[0]]['columns_truncated'])
-                self.assertIn(key, data['tables'][names[0]]['columns'])
-                preview = catalog(names, budget=40, matches=data['matched_columns'])
-                self.assertLessEqual(len(preview), 40)
-                self.assertIn(key, preview)
-            exact = registry.describe_data(names, names, [])['tables'][names[0]]
-            self.assertEqual(len(exact['columns']), len(columns))
+        with patch.dict(registry.VIRTUAL_TABLES, tables, clear=True):
+            preview = catalog(names)
+            self.assertIn('ReceivableLedger', preview)
+            self.assertIn('Hóa đơn', preview)
+            self.assertNotIn('hidden_value', preview)
+            self.assertNotIn('lineVATRate', preview)
+            data = registry.describe_data(names, list(tables), [], query='thuế GTGT')
+            self.assertNotIn('hidden_value', str(data))
+            self.assertEqual(list(data['tables']), names)
+            exact = data['tables'][names[0]]
+            self.assertEqual(list(exact['columns']), list(columns))
             self.assertEqual(exact['columns']['lineVATRate']['unit'], '%')
+            self.assertEqual(exact['columns']['dueOn']['description'], 'Ngày đáo hạn')
             self.assertNotIn('columns_truncated', exact)
+
+        # The independent external-schema search still supports aliases and deep columns.
+        docs = discovery.build_index(tables)
+        for text in ['receivable_ledger', 'DOI SOAT', 'hoa don']:
+            self.assertEqual(list(discovery.search(docs, names, text)), names)
+        for text, key in [('ngay dao han', 'dueOn'), ('thue GTGT', 'lineVATRate'),
+                          ('line_vat_rate', 'lineVATRate'), ('lineVATRate', 'lineVATRate')]:
+            self.assertEqual(discovery.search(docs, names, text), {names[0]: [key]})
 
     def test_multiple_facets_and_rare_fields_over_repeated_columns(self):
         tables = {f'source_{n}': {'columns': {f'charge_{i}': {} for i in range(80)}} for n in range(20)}
@@ -88,29 +111,89 @@ class SchemaSearchTests(TestCase):
         hits = discovery.rank(docs, list(tables), 'charge rebate settled on', 2)
         self.assertEqual(set(hits), {'ledger', 'journal'})
 
-    def test_all_catalog_characters_count_against_budget(self):
-        names = list(registry.VIRTUAL_TABLES)
-        for matches in (None, {}, registry.search_schema(names, QUESTION)):
-            for size in (0, 10, 40, 90, 140, 250, 1200):
-                self.assertLessEqual(len(catalog(names, size, matches=matches)), size)
-
 
 class ChatSchemaTests(IsolatedAsyncioTestCase):
-    async def test_authorized_schema_reaches_normal_chat(self):
+    async def chat(self, question, *, history=None, denied=(), model=None):
         scope = SimpleNamespace(grants=(), scope_fingerprint='schema-test',
-                                allowed_school_ids_for_vtable=lambda n: [] if n == 'subject_scores' else [1],
+                                allowed_school_ids_for_vtable=lambda n: [] if n in denied else [1],
                                 describe_vtable_scope=lambda n: 'group')
-        persona = next(p for p in DEMO_PERSONAS if p.is_active and p.memberships)
+        session = (history or [], {'scope_fingerprint': scope.scope_fingerprint})
         with (patch.object(auth_header, 'authenticate_and_load_scope', return_value=scope),
               patch.object(llm_agent, 'packet_store'), patch.object(llm_agent, 'mint_app_jwt', return_value='local'),
-              patch.object(llm_agent, 'load_session_state', return_value=([], {})),
+              patch.object(llm_agent.knowledge, 'bind_documents', return_value=None),
+              patch.object(llm_agent, 'load_session_state', return_value=session),
               patch.object(llm_agent, 'save_chat_turn'), patch.object(llm_agent, 'build_scope_note', return_value=''),
-              patch.object(llm_agent, 'run_model', return_value=('ok', [], {})) as model):
-            await llm_agent.handle_chat_request(app=None, persona=persona, session_id='schema-retrieval',
-                                                message=QUESTION, llm_config={'provider': 'agy_cli'})
-        prompt = model.await_args.kwargs['system_prompt']
-        self.assertLessEqual(len(prompt), 1200)
-        self.assertRegex(prompt, r'weekly_remarks: .*need_attention.*week_no')
-        self.assertRegex(prompt, r'program_rubrics: .*skill_score')
-        self.assertNotIn('subject_scores', prompt)
-        self.assertNotIn('subject_scores', model.await_args.kwargs['scope_note'])
+              patch.object(llm_agent, 'run_model', side_effect=model, return_value=('ok', [], {})) as run):
+            await llm_agent.handle_chat_request(app=None, persona=fixture_account(), session_id='schema-retrieval',
+                                                message=question, llm_config={'provider': 'agy_cli'})
+        return run.await_args.kwargs
+
+    async def test_full_catalog_is_independent_of_question_and_history(self):
+        history = [{'role': 'user', 'content': 'Thống kê HS cần follow-up tuần 20', 'meta': {}},
+                   {'role': 'assistant', 'content': 'Đã thống kê.', 'meta': {}}]
+        with patch.dict(os.environ, {'CHAT_CATALOG_CHARS': '1200'}):
+            first = await self.chat(HEADCOUNT)
+            for message, prior in [(SCORES, []), ('Lớp 10A1 có mấy em?', []), ('xyzzy987plugh', []),
+                                   ('xyzzy987plugh', history)]:
+                with self.subTest(message=message, history=bool(prior)):
+                    turn = await self.chat(message, history=prior)
+                    self.assertEqual(len(turn['history']), len(prior))
+                    self.assertEqual(turn['system_prompt'], first['system_prompt'])
+                    self.assertEqual(turn['scope_note'], first['scope_note'])
+        prompt = first['system_prompt']
+        positions = [prompt.index(name) for name in registry.VIRTUAL_TABLES]
+        self.assertEqual(positions, sorted(positions))
+        for name, table in registry.VIRTUAL_TABLES.items():
+            self.assertIn(table['summary'], prompt)
+            self.assertIn(name, first['scope_note'])
+        spec = next(tool for tool in first['tool_specs'] if tool['name'] == 'describe_data')
+        properties = spec['inputSchema']['properties']
+        self.assertIn('tables', properties)
+        self.assertIn('definitions', properties)
+        self.assertNotIn('query', properties)
+        self.assertNotIn('query:', spec['description'].lower())
+
+    async def test_large_catalog_and_access_keep_all_permitted_names_under_tiny_budget(self):
+        tables = {f'source_{i:02d}': {'context': 'school', 'summary': f'Summary {i}', 'columns': {}}
+                  for i in range(23)}
+        denied = ['source_03', 'source_19']
+        with (patch.dict(registry.VIRTUAL_TABLES, tables, clear=True),
+              patch.dict(os.environ, {'CHAT_CATALOG_CHARS': '5'})):
+            turn = await self.chat(SCORES, denied=denied)
+        for field in ('system_prompt', 'scope_note'):
+            text = turn[field]
+            for name in denied:
+                self.assertNotIn(name, text)
+            positions = [text.index(name) for name in tables if name not in denied]
+            self.assertEqual(positions, sorted(positions))
+
+    async def test_model_can_request_details_without_question_keywords(self):
+        selected = ['weekly_remarks', 'program_rubrics']
+        allowed = [n for n in registry.VIRTUAL_TABLES if n != 'subject_scores']
+        received = []
+
+        async def model(*, invoke, compact, **kwargs):
+            step = await invoke('describe_data', {'tables': selected}, 1)
+            received.append(compact(step))
+            return 'ok', [], {}
+
+        def transport(*, tool_name, arguments, **kwargs):
+            data = registry.describe_data(allowed, arguments['tables'], [])
+            return dict(tool_name=tool_name, arguments=arguments, structured=data,
+                        llm_text=json.dumps(data), is_error=False)
+
+        with patch.object(llm_agent, 'call_mcp_over_http', side_effect=transport) as call:
+            turn = await self.chat('xyzzy987plugh', denied=['subject_scores'], model=model)
+        call.assert_awaited_once()
+        self.assertEqual(call.await_args.kwargs['tool_name'], 'describe_data')
+        self.assertEqual(call.await_args.kwargs['arguments'], {'tables': selected})
+        self.assertNotIn('subject_scores', turn['system_prompt'])
+        self.assertNotIn('subject_scores', turn['scope_note'])
+        compact, = received
+        self.assertLessEqual(len(compact), 3200)
+        data = json.loads(compact)
+        self.assertEqual(set(data['tables']), set(selected))
+        for name in selected:
+            self.assertIn(name, turn['system_prompt'])
+            self.assertEqual(list(data['tables'][name]['columns']), list(registry.VIRTUAL_TABLES[name]['columns']))
+        self.assertTrue(any('student_id' in hint['candidate_ids'] for hint in data['join_hints']))

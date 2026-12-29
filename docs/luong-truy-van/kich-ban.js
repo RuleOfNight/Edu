@@ -62,7 +62,7 @@ const queryCases = (() => {
       step('table', 'Kiểm tra nguồn', ['Tệp mẫu', 'Trích dẫn', 'Chat'], 'Nộp đơn trong 5 ngày làm việc',
         'Thời hạn bắt đầu từ ngày công bố điểm. Học sinh nộp đơn cho phòng giáo vụ, ghi rõ môn học và kỳ kiểm tra.',
         'Nguồn của câu trả lời', code('huong-dan.md\n' + appeals),
-        'Hãy so sánh tên và phiên bản tệp với bản đang dùng. Không lấy hạn phúc khảo từ tài liệu của nguồn bán hàng.'),
+        'Hãy so sánh tên và phiên bản tệp với hướng dẫn học vụ đang áp dụng.'),
     ],
   };
   function salesSteps({ restricted }, mixed) {
@@ -103,23 +103,25 @@ const queryCases = (() => {
     steps: state => salesSteps(state, true),
   };
   const offline = {
-    label: 'DDL riêng · Chưa kết nối', live: '/#schema', run: 'Chỉ có cấu trúc bảng',
+    label: 'DDL ClickHouse · Chưa kết nối', live: '/#schema', run: 'Chỉ có cấu trúc bảng',
     question: 'Bảng kho_sach có những cột nào?',
     reference: 'Ví dụ tự tạo · Nguồn chưa đăng ký với máy chủ',
     steps: () => [
       step('file', 'Đọc DDL', ['Tệp SQL', 'Máy chủ', 'Danh mục'], 'Đưa cấu trúc bảng cho MCP',
-        'Mở <b>Chọn schema</b>, chọn <b>Nhập DDL (.sql)</b>, dán ví dụ và chọn SQLite. Đọc DDL rồi xác nhận dùng cấu trúc này trong Chat.',
-        'DDL ví dụ', code('CREATE TABLE kho_sach (\n  ma INTEGER PRIMARY KEY,\n  tua_sach TEXT NOT NULL\n)'),
+        'Mở <b>Chọn schema → Nhập DDL (.sql)</b>, dán ví dụ ClickHouse rồi bấm <b>Đọc DDL</b> và <b>Hỏi MCP về schema này</b>.',
+        'DDL ví dụ', code('CREATE TABLE kho_sach (\n  ma UInt32,\n  tua_sach String\n) ENGINE = MergeTree ORDER BY ma'),
         'Chỉ gửi định nghĩa bảng. Máy chủ phân tích cấu trúc và không thực thi SQL trong tệp.'),
       step('plan', 'Tra cấu trúc', ['Chat', 'MCP', 'Danh mục'], 'describe_data tìm tên và kiểu cột',
         'Chưa có nguồn dữ liệu khớp với tệp này. Phiên chỉ cung cấp <code>describe_data</code>. Có thể hỏi cấu trúc mà không cần API key.',
-        'Hai cột của kho_sach', table(['Cột', 'Kiểu', 'Ràng buộc'], [['ma', 'INTEGER', 'Khóa chính'], ['tua_sach', 'TEXT', 'NOT NULL']]),
-        'DDL cũng có thể mô tả khóa ngoại. Việc biết tên bảng chưa cấp quyền đọc các bản ghi.'),
+        'Hai cột của kho_sach', table(['Cột', 'Kiểu'], [['ma', 'UInt32'], ['tua_sach', 'String']]),
+        '<code>ORDER BY ma</code> là khóa sắp xếp. Giá trị của <code>ma</code> có thể lặp lại.'),
       step('shield', 'Kiểm tra giới hạn', ['Câu hỏi', 'MCP', 'Chat'], 'Có bao nhiêu sách trong kho?',
         'Phiên chỉ có cấu trúc nên chưa đếm được sách. Phiên này cũng không có kho tài liệu riêng. Máy chủ không tự chuyển sang tài liệu học vụ.',
         'Giới hạn của phiên', code({ kind: 'metadata', connected: false }),
-        'Chọn nguồn có kết nối như mẫu bán hàng để thử tính doanh thu và tra chính sách.'),
+        'Chọn <b>Về học vụ</b> để thử hỏi sĩ số và hạn phúc khảo. Muốn đọc số liệu từ kho sách, hãy kết nối trực tiếp bằng tài khoản ClickHouse chỉ đọc.'),
     ],
   };
-  return { chat: school, documents, schema: sales, mixed, offline };
+  // Chỉ bản SDK độc lập phục vụ bài bán hàng và các liên kết #mixed tại /docs/.
+  if (location.pathname.startsWith('/docs/')) return { chat: school, documents, schema: sales, mixed, offline };
+  return { chat: school, documents, offline };
 })();
