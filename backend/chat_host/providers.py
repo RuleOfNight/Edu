@@ -131,7 +131,9 @@ async def _run_live_gemini_loop(
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key)
+    # The free tier is often busy for a moment. Wait 2, 4 and 8 seconds before giving up.
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=60_000, retry_options=types.HttpRetryOptions(
+        attempts=4, initial_delay=2, exp_base=2, http_status_codes=[429, 500, 503])))
     func_decls = []
     for t in tool_specs:
         clean_schema = _strip_additional_properties(copy.deepcopy(t["inputSchema"]))
