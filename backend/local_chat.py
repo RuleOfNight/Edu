@@ -92,12 +92,14 @@ async def _schema_tool(session, name, args):
     return dict(tool_name=name, structured=data.get('structuredContent'), is_error=data.get('isError', False))
 
 
-async def local_reply(request, req, persona, connection, reader):
+async def local_reply(request, req, persona, connection, reader, *, activity=None):
     message = req.message.strip()
     school = connection is None or connection['kind'] == 'school'
     space, subject = live_schema.document_scope(connection, persona, reader) or (None, None)
     docs = bind_documents(space, subject)
     plan, question = _route(message, reader, school, bool(docs))
+    if activity and not (plan and question):
+        await activity('thinking_step', dict(step_id='ingress', status='done'))
     session = None
     if connection is not None and (not school or not (plan or question)):
         catalog = reader.catalog if reader else connection['catalog']
@@ -106,8 +108,14 @@ async def local_reply(request, req, persona, connection, reader):
     trace_id = None
     steps, answers, tables = [], [], []
 
-    async def invoke(name, args):
+    async def update(label, status):
+        if activity:
+            await activity('thinking_step', dict(public=True, step_id=f'mcp_{len(steps) + 1}',
+                                                 status=status, label=label))
+
+    async def invoke(name, args, label):
         nonlocal trace_id
+        await update(label, 'running')
         if school:
             if not trace_id:
                 trace_id = packet_store.start_trace(source='local_chat', username=persona.username,
@@ -115,11 +123,13 @@ async def local_reply(request, req, persona, connection, reader):
             step = await _school_tool(request, persona, trace_id, name, args, len(steps) + 1)
         else:
             step = await _schema_tool(session, name, args)
+        await update(label, 'error' if step['is_error'] else 'done')
         steps.append(step)
         return step
 
     if plan:
-        step = await invoke('query_data', plan)
+        label = 'Mình đang đếm sĩ số các lớp bạn được xem.' if school else 'Mình đang tra cứu số liệu theo yêu cầu.'
+        step = await invoke('query_data', plan, label)
         if school:
             answer, tables = _school_result(step)
         elif step['is_error']:
@@ -129,7 +139,7 @@ async def local_reply(request, req, persona, connection, reader):
             answer, tables = result['answer'], result['tables']
         answers.append(answer)
     if question:
-        step = await invoke('search_documents', {'query': question})
+        step = await invoke('search_documents', {'query': question}, 'Mình đang tìm tài liệu liên quan đến câu hỏi.')
         data = step.get('structured') or {}
         if step['is_error']:
             answers.append(_UNAVAILABLE)
@@ -143,12 +153,15 @@ async def local_reply(request, req, persona, connection, reader):
                 snippet = hit['snippet'].strip().lstrip('#').strip()
                 answers.append(f"Theo {hit['source']}\n\n{snippet}")
     if not answers:
+        label = 'Mình đang xem cấu trúc dữ liệu để trả lời câu hỏi.'
         if school and _NUMERIC.search(fold(message)) and not _STRUCTURE.search(fold(message)):
             answers.append(_NEED_MODEL)
         elif session:
+            await update(label, 'running')
             answers.append(await run_in_threadpool(session.local_answer, message, school=school))
+            await update(label, 'done')
         elif _STRUCTURE.search(fold(message)):
-            step = await invoke('describe_data', {})
+            step = await invoke('describe_data', {}, label)
             names = (step.get('structured') or {}).get('tables')
             answers.append(f"Bạn được phép xem {len(names)} bảng. " + ', '.join(names) if names else _UNAVAILABLE)
         else:

@@ -4,7 +4,7 @@
   if (!panel) return;
 
   const $ = name => panel.querySelector(`#ls-${name}`);
-  const systems = { postgres: 'PostgreSQL', mysql: 'MySQL', sqlite: 'SQLite', clickhouse: 'ClickHouse' };
+  const emptyPreview = 'Chọn mẫu học vụ hoặc nhập tệp .sql để xem bảng và cột.';
   const persona = document.getElementById('persona-select');
   const maxBytes = 256 * 1024;
   const dbName = item => [item.schema_name, item.name || item.table].filter(Boolean).join('.');
@@ -20,12 +20,11 @@
           <h2>Chọn nguồn cho MCP</h2>
           <button type="button" class="btn" id="ls-chat">Về chat</button>
         </div>
-        <section class="ls-card ls-db" id="ls-db-panel" aria-label="Kết nối DB"></section>
+        <section class="ls-card ls-db" id="ls-db-panel" aria-label="Kết nối ClickHouse"></section>
         <section class="ls-card ls-source" id="ls-ddl" aria-label="Nhập cấu trúc cơ sở dữ liệu">
           <div class="ls-row">
-            <div><h3>Xem trước DDL</h3><p id="ls-source">Chọn mẫu hoặc nhập tệp .sql để xem bảng và khóa ngoại.</p></div>
+            <div><h3>Xem trước DDL ClickHouse</h3><p id="ls-source">${emptyPreview}</p></div>
             <div class="ls-actions">
-              <button class="btn" type="button" id="ls-demo">Mẫu bán hàng</button>
               <button class="btn" type="button" id="ls-sample">Mẫu học vụ</button>
               <button class="btn" type="button" id="ls-toggle" aria-controls="ls-editor" aria-expanded="false">Nhập DDL (.sql)</button>
             </div>
@@ -33,14 +32,12 @@
           <form id="ls-editor" hidden autocomplete="off">
             <div class="ls-row">
               <label>Tệp SQL · UTF-8, tối đa 256 KiB <input type="file" id="ls-file" accept=".sql"></label>
-              <label>Hệ quản trị <select id="ls-dialect" class="ctrl-select"><option value="auto">Tự nhận diện</option></select></label>
             </div>
             <textarea id="ls-sql" spellcheck="false" aria-label="Nội dung DDL" placeholder="CREATE TABLE ..."></textarea>
             <div class="ls-row"><p>Chỉ gửi DDL tới máy chủ ứng dụng. Hãy bỏ dữ liệu bản ghi, mật khẩu và khóa truy cập trước khi gửi.</p>
               <button type="submit" class="btn btn-primary" id="ls-inspect">Đọc DDL</button></div>
           </form>
           <div id="ls-status" role="status" aria-live="polite"></div>
-          <div id="ls-clarify" hidden><strong>Xác nhận hệ quản trị</strong><p id="ls-reason"></p><div id="ls-choices" class="ls-actions"></div></div>
           <div class="ls-row" id="ls-mcp" hidden>
             <p id="ls-mcp-hint"></p>
             <button type="button" class="btn btn-primary" id="ls-connect">Hỏi MCP về schema này</button>
@@ -68,21 +65,17 @@
           </section>
         </div>
       </div>`;
-    for (const [value, label] of Object.entries(systems)) $('dialect').add(new Option(label, value));
     $('chat').onclick = openChat;
     $('toggle').onclick = () => edit($('editor').hidden);
-    $('sample').onclick = () => loadSample('sample');
-    $('demo').onclick = () => loadSample('demo');
+    $('sample').onclick = loadSample;
     $('connect').onclick = connect;
     document.addEventListener('mcp-persona-ready', updateConnect);
     window.addEventListener('hashchange', () => { connectionAttempt++; });
     $('file').onchange = readFile;
     $('sql').oninput = () => {
       $('file').value = '';
-      if (catalog && $('source').textContent === 'postgres_oltp_schema.sql') $('dialect').value = 'auto';
       invalidate('DDL đã nhập');
     };
-    $('dialect').onchange = () => invalidate($('source').textContent);
     $('editor').onsubmit = event => { event.preventDefault(); run('status', 'Đang đọc DDL…', inspect); };
     $('filter').oninput = listTables;
     $('target').onchange = showRoute;
@@ -115,8 +108,8 @@
   function resetCatalog(source) {
     catalog = graph = selected = null;
     $('source').textContent = source;
-    for (const id of ['totals', 'clarify', 'workspace', 'mcp']) $(id).hidden = true;
-    for (const id of ['list', 'cols', 'route', 'target', 'choices', 'keys', 'name', 'totals']) $(id).replaceChildren();
+    for (const id of ['totals', 'workspace', 'mcp']) $(id).hidden = true;
+    for (const id of ['list', 'cols', 'route', 'target', 'keys', 'name', 'totals']) $(id).replaceChildren();
     message('status', '');
   }
 
@@ -140,7 +133,7 @@
     if (busy) return;
     busy = true;
     panel.setAttribute('aria-busy', 'true');
-    const controls = panel.querySelectorAll('#ls-ddl :is(input,select,textarea,button), #ls-db-form :is(input,select,button), #ls-db-demo, #ls-db-role');
+    const controls = panel.querySelectorAll('#ls-ddl :is(input,textarea,button), #ls-db-form :is(input,button), #ls-db-role');
     controls.forEach(control => { control.disabled = true; });
     message(statusId, pending);
     try {
@@ -158,8 +151,8 @@
   }
 
   function updateConnect() {
-    const available = catalog?.kind !== 'live' && catalog?.tables.length && !catalog.needs_dialect && $('sql').value.trim();
-    $('db-demo').disabled = $('db-submit').disabled = busy || !persona.value;
+    const available = catalog?.kind !== 'live' && catalog?.tables.length && $('sql').value.trim();
+    $('db-submit').disabled = busy || !persona.value;
     $('mcp').hidden = !available;
     $('connect').disabled = !available || busy || !persona.value;
     $('mcp-hint').textContent = persona.value
@@ -174,23 +167,24 @@
     run('status', 'Đang kết nối MCP…', async () => {
       const result = await request('connect', { ...source(), persona: role });
       if (attempt !== connectionAttempt || panel.hidden || role !== persona.value) return;
-      if (!result.schema_id?.trim() || (result.persona && result.persona !== role)) {
+      if (result.dialect !== 'clickhouse' || !result.schema_id?.trim() || result.persona !== role) {
         throw new Error('Phiên schema không hợp lệ. Hãy kết nối lại với vai trò hiện tại.');
       }
-      const sourceName = [$('source').textContent, systems[result.dialect]].filter(Boolean).join(' · ');
+      const sourceName = `${$('source').textContent} · ClickHouse`;
       document.dispatchEvent(new CustomEvent('mcp-schema-active', { detail: { ...result, sourceName, persona: role } }));
       openChat();
     });
   }
 
-  function loadSample(action) {
-    const label = action === 'demo' ? 'mẫu bán hàng' : 'mẫu học vụ';
-    run('status', `Đang đọc ${label}…`, async () => {
-      const sample = await request(action);
-      invalidate(sample.filename || label);
+  function loadSample() {
+    run('status', 'Đang đọc mẫu học vụ…', async () => {
+      const sample = await request('sample');
+      if (sample.dialect !== 'clickhouse' || typeof sample.sql !== 'string' || !sample.sql.trim()) {
+        throw new Error('Không nhận được DDL ClickHouse cho mẫu học vụ.');
+      }
+      $('source').textContent = sample.filename || 'Mẫu học vụ';
       $('file').value = '';
       $('sql').value = sample.sql;
-      $('dialect').value = sample.dialect;
       await inspect();
     });
   }
@@ -201,7 +195,6 @@
     run('status', 'Đang đọc tệp…', async () => {
       invalidate('Chưa đọc tệp');
       $('sql').value = '';
-      $('dialect').value = 'auto';
       if (!/\.sql$/i.test(file.name) || file.size > maxBytes) throw new Error('Chọn tệp .sql tối đa 256 KiB.');
       try {
         $('sql').value = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
@@ -213,7 +206,7 @@
   }
 
   function source() {
-    return { sql: $('sql').value, dialect: $('dialect').value };
+    return { sql: $('sql').value, dialect: 'clickhouse' };
   }
 
   async function inspect() {
@@ -221,7 +214,11 @@
     invalidate($('source').textContent);
     if (!input.sql.trim()) throw new Error('Nhập DDL có khai báo CREATE TABLE.');
     if (new TextEncoder().encode(input.sql).length > maxBytes) throw new Error('DDL vượt quá 256 KiB. Hãy tách theo nhóm bảng.');
-    displayCatalog(await request('inspect', input));
+    const result = await request('inspect', input);
+    if (result.dialect !== 'clickhouse' || result.needs_dialect || !Array.isArray(result.tables)) {
+      throw new Error('Không đọc được cấu trúc bảng. Hãy kiểm tra DDL ClickHouse.');
+    }
+    displayCatalog(result);
   }
 
   function displayCatalog(result) {
@@ -230,21 +227,11 @@
     const previousTarget = sameSource && $('target').value;
     if (!sameSource) resetCatalog($('source').textContent);
     catalog = result;
-    const { tables, dialect, needs_dialect: unclear } = catalog;
-    $('totals').replaceChildren(el('strong', systems[dialect] || (dialect === 'generic' ? 'Cấu trúc chung' : 'Chưa rõ hệ quản trị')),
+    const { tables } = catalog;
+    $('totals').replaceChildren(el('strong', 'ClickHouse'),
       el('span', `${catalog.table_count} bảng`), el('span', `${catalog.column_count} cột`), el('span', `${catalog.fk_count} khóa ngoại`));
     $('totals').hidden = false;
-    if (unclear || dialect === 'generic') {
-      $('reason').textContent = catalog.reason || 'Cú pháp này dùng được ở nhiều hệ quản trị. Hãy chọn hệ đã xuất DDL.';
-      for (const value of catalog.candidates) {
-        const button = el('button', systems[value] || value, 'btn');
-        button.type = 'button';
-        button.onclick = () => { $('dialect').value = value; run('status', 'Đang đọc lại DDL…', inspect); };
-        $('choices').append(button);
-      }
-      $('clarify').hidden = false;
-    }
-    edit(unclear && !catalog.candidates.length);
+    edit(false);
     $('workspace').hidden = !tables.length;
     if (!tables.length) {
       selected = graph = null;
@@ -344,6 +331,6 @@
   }
 
   mount();
-  createLiveDatabase({ panel, persona, systems, request, run, resetCatalog, displayCatalog, openChat });
+  createLiveDatabase({ panel, persona, request, run, resetCatalog, displayCatalog, openChat, emptyPreview });
   updateConnect();
 })();

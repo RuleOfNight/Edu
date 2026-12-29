@@ -11,8 +11,9 @@ x-chat-env: &chat-env
   CLICKHOUSE_HOST: clickhouse
   CLICKHOUSE_AUTH_READER_PASSWORD: ${CLICKHOUSE_AUTH_READER_PASSWORD:-demo-auth-reader}
   CLICKHOUSE_QUERY_RUNNER_PASSWORD: ${CLICKHOUSE_QUERY_RUNNER_PASSWORD:-demo-query-runner}
-  CLICKHOUSE_SERVICE_PASSWORD: ${CLICKHOUSE_SERVICE_PASSWORD:-demo-chat-service}
-  CLICKHOUSE_RLS_SECRET: ${CLICKHOUSE_RLS_SECRET:-demo-rls-secret}
+  # Permission checks and the per-person accounts need the owner.
+  CLICKHOUSE_OWNER_PASSWORD: ${CLICKHOUSE_OWNER_PASSWORD:-demo-owner}
+  MCP_SCHOOL_DATABASE: school_full_demo
 
 services:
   clickhouse:
@@ -40,7 +41,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # Runs once and exits. The only service that holds the owner password.
+  # Runs once and exits. The only service that can reach PostgreSQL.
   setup:
     image: lms-chat:demo
     build: *chat-build
@@ -48,7 +49,7 @@ services:
     healthcheck: {disable: true}
     environment:
       <<: *chat-env
-      CLICKHOUSE_OWNER_PASSWORD: ${CLICKHOUSE_OWNER_PASSWORD:-demo-owner}
+      MCP_CLICKHOUSE_DEMO: "0"
       POSTGRES_OLTP_URL: postgresql://postgres:demo-sample@sample-postgres:5432/postgres
     depends_on:
       clickhouse: {condition: service_healthy}
@@ -62,6 +63,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       <<: *chat-env
+      MCP_CLICKHOUSE_DEMO: "1"
       WIDGET_PERSONA: ${WIDGET_PERSONA:-gd_minhtri}
       WIDGET_API_KEY: ${WIDGET_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-kingofapi}

@@ -1,42 +1,35 @@
 # Hỏi số liệu và tra tài liệu trong Chat MCP
 
-## Hỏi trực tiếp cơ sở dữ liệu trong Chat
+## Dùng ClickHouse trong bản demo
 
-1. Trên máy chạy ứng dụng, mở **Chat → Chọn schema → Kết nối DB** (`/#schema`) và chọn **Vai trò chat** đang hoạt động.
-2. Bấm **Thử DB mẫu** để kết nối SQLite ngay, không cần tải DDL hay nhập API key. Để dùng nguồn của bạn, chọn PostgreSQL, MySQL, ClickHouse hoặc SQLite trong **Hệ quản trị**, điền thông tin theo [hướng dẫn cấu hình](../examples/mcp_schema/README.md) rồi bấm **Kết nối**.
-3. Khi Chat hiện tên nguồn, hỏi “Bảng orders có những cột nào?” rồi “Có bao nhiêu dòng trong orders?”. Với [dữ liệu SQLite ban đầu](../examples/mcp_schema/live_demo/seed.sql), `orders` có **4 dòng**. Thử thêm “Tổng orders.total theo customers.name?” để kiểm tra phép nối. Với nguồn riêng, dùng tên bảng trong gợi ý của nguồn đó.
-4. Bấm **Xem schema** để tra cột và đường nối, **Làm mới** để kiểm tra ngay. Khi xong, bấm **Ngắt kết nối** rồi chọn nguồn khác hoặc **Về học vụ**.
+Chạy `python run_demo.py` rồi mở **Chat**. Demo chỉ kết nối ClickHouse. Chọn vai trò và kiểm tra tên nguồn trên ô chat trước khi gửi câu hỏi.
 
-Máy chủ đọc danh mục trực tiếp khi kết nối và kiểm tra lại khi hỏi. Khi trang Chat hoặc Schema đang hiển thị, giao diện cũng kiểm tra mỗi 10 giây. Sau khi thêm hoặc đổi cột, hãy hỏi lại trong cùng phiên. Nếu cấu trúc hoặc quyền đổi giữa lúc trả lời, gửi lại câu hỏi để dùng danh mục mới. Mất quyền đọc hoặc hết phiên thì kiểm tra tài khoản rồi kết nối lại.
-
-**Phạm vi đọc.** Kết nối trực tiếp dành cho bản chạy cục bộ. Chỉ dùng tài khoản chỉ đọc đã giới hạn đúng dữ liệu cần thiết hoặc tệp SQLite đã lọc. Vai trò demo gắn với phiên chat, không phân tách dòng theo trường, chi nhánh hay khách hàng của cơ sở dữ liệu riêng. Phiên này không có công cụ tra tài liệu học vụ hay bán hàng.
-
-## Hỏi học vụ, thử phân quyền bán hàng hoặc xem tệp DDL
-
-Mặc định **Chat** dùng dữ liệu và tài liệu học vụ. Chọn vai trò, kiểm tra tên nguồn ngay trên ô chat, nhập câu hỏi rồi bấm **Gửi**. Các ví dụ dưới đây không cần API key.
-
-| Nguồn | Câu hỏi để thử | Căn cứ của câu trả lời |
+| Bạn muốn làm gì? | Thao tác | Có thể hỏi gì? |
 |---|---|---|
-| Học vụ | Thời hạn nộp đơn phúc khảo là bao lâu? | `search_documents` tìm [hướng dẫn mẫu](../examples/mcp_schema/company_docs/school/huong-dan.md). Thời hạn là **5 ngày làm việc kể từ ngày công bố điểm**. |
-| Học vụ | Có bao nhiêu học sinh và thời hạn nộp đơn phúc khảo là bao lâu? | `query_data` cộng sĩ số các lớp được phép xem trong năm học hiện tại. `search_documents` tra hướng dẫn phúc khảo. Cần có dịch vụ ClickHouse để đọc số liệu. |
-| Mẫu bán hàng | Tổng doanh thu theo chi nhánh? | Với `gd_minhtri`, `query_data` trả Hà Nội **400.000 đ** và Đà Nẵng **500.000 đ**. Với `gv_thilan`, chỉ Hà Nội nằm trong phạm vi. Số tiền mẫu tính cả đơn đang giao. |
-| Mẫu bán hàng | Tổng doanh thu theo chi nhánh và thời hạn đổi trả là bao lâu? | Cùng bảng doanh thu theo quyền và [chính sách mẫu](../examples/mcp_schema/company_docs/retail/doi-tra.md) nêu hạn **7 ngày kể từ ngày nhận hàng**. |
-| DDL chưa kết nối | Bảng kho_sach có những cột nào? | `describe_data` trả tên, kiểu và khóa có trong định nghĩa. Một tệp chỉ có cấu trúc không cho biết số sách và không cấp quyền tra tài liệu. |
+| Thử dữ liệu học vụ | Giữ nguồn mặc định **Học vụ · ClickHouse** hoặc mở **Chọn schema → Mẫu học vụ → Hỏi MCP về schema này**. | Hỏi số liệu theo quyền và tra tài liệu học vụ. [Tệp DDL mẫu](../clickhouse/school_sample.sql) mô tả các bảng. Số liệu đến từ dịch vụ ClickHouse đang chạy. |
+| Xem cấu trúc riêng | Mở **Chọn schema → Nhập DDL (.sql)**, dán DDL ClickHouse rồi bấm **Đọc DDL → Hỏi MCP về schema này**. | Chỉ tra bảng và cột bằng `describe_data`. Tệp riêng không cấp quyền đọc bản ghi hoặc tài liệu. |
+| Hỏi trực tiếp dữ liệu riêng | Mở **Chọn schema → Kết nối ClickHouse**, chọn **Vai trò chat** rồi điền thông tin kết nối và bấm **Kết nối**. | Hỏi về cấu trúc và tính số liệu trong từng bảng mà tài khoản ClickHouse được đọc. Phiên này không có tài liệu học vụ. |
 
-**Đổi nguồn.** Bấm **Chọn schema → Mẫu bán hàng → Hỏi MCP về schema này**. Thử hai câu hỏi bán hàng rồi bấm **Về học vụ** để quay lại. Nếu đổi vai trò hoặc phiên hết hạn, chọn lại nguồn. Để thử cấu trúc riêng, chọn **Nhập DDL (.sql)**, dán `CREATE TABLE kho_sach (ma INTEGER PRIMARY KEY, tua_sach TEXT NOT NULL)`, chọn SQLite, bấm **Đọc DDL** rồi chọn nguồn đó cho Chat. Chỉ gửi cấu trúc, loại bỏ bản ghi và bí mật. Máy chủ không chạy câu lệnh trong tệp DDL đã gửi.
+**Thử với học vụ.** Hỏi “Thời hạn nộp đơn phúc khảo là bao lâu?”. `search_documents` tìm [hướng dẫn mẫu](../examples/mcp_schema/company_docs/school/huong-dan.md) và trả **5 ngày làm việc kể từ ngày công bố điểm**. Khi dịch vụ ClickHouse hoạt động, hỏi “Có bao nhiêu học sinh và thời hạn nộp đơn phúc khảo là bao lâu?”. `query_data` cộng sĩ số các lớp được phép xem trong năm học hiện tại. Cả hai ví dụ đều có thể thử không cần API key.
+
+**Thử với DDL riêng.** Dán `CREATE TABLE kho_sach (ma UInt32, tua_sach String) ENGINE = MergeTree ORDER BY ma` rồi hỏi “Bảng kho_sach có những cột nào?”. Máy chủ chỉ phân tích cấu trúc. Hãy bỏ dữ liệu bản ghi và bí mật trước khi gửi. Bấm **Về học vụ** để quay lại nguồn mặc định.
+
+**Kết nối trực tiếp.** Trên máy chạy demo, nhập địa chỉ máy chủ, cổng, tên cơ sở dữ liệu, tài khoản **chỉ đọc** và mật khẩu. Máy chủ ClickHouse phải ở địa chỉ loopback hoặc thuộc `MCP_DB_ALLOWED_HOSTS`. Kiểm tra tùy chọn TLS theo cấu hình máy chủ. Cổng mặc định là `8443` khi bật TLS và `8123` khi tắt. Giới hạn dữ liệu ngay trên tài khoản ClickHouse vì vai trò chat chỉ gắn với phiên, không tự lọc dòng theo trường hoặc khách hàng trong cơ sở dữ liệu riêng.
+
+Khi Chat hiện tên nguồn, chọn câu hỏi gợi ý hoặc hỏi “Có bao nhiêu dòng trong kho_sach?” nếu bảng đó tồn tại và được cấp quyền. Bấm **Xem schema** để tra cột, **Làm mới** để kiểm tra ngay. Máy chủ kiểm tra danh mục khi kết nối và khi hỏi. Giao diện kiểm tra mỗi 10 giây khi Chat hoặc Schema đang hiển thị. Nếu cấu trúc hoặc quyền vừa thay đổi, gửi lại câu hỏi. Khi xong, bấm **Ngắt kết nối** rồi chọn **Về học vụ**.
 
 **Cách chọn công cụ.** Khi có API key và đã bấm **Dùng khóa**, mô hình tự chọn công cụ theo câu hỏi và quyền của nguồn. Một câu hỏi có thể cần cả `search_documents` và `query_data`. Mô hình cũng có thể tra cấu trúc bằng `describe_data` hoặc hỏi lại nếu thiếu thông tin. Nhà cung cấp có thể nhận câu hỏi, phần danh mục liên quan, đoạn trích và kết quả công cụ, đồng thời có thể tính phí. Khi không dùng khóa, [bộ xử lý cục bộ](../backend/local_chat.py) nhận diện các mẫu câu đơn giản trên máy chủ ứng dụng. Với điều kiện lọc hay phép tính chưa hỗ trợ, ứng dụng có thể đề nghị dùng mô hình.
 
-Thử [luồng học vụ](luong-truy-van.html#chat), [thay đổi tài liệu](luong-truy-van.html#documents) hoặc [so sánh quyền bán hàng](luong-truy-van.html#mixed) ngoại tuyến. Số học sinh trong mô phỏng là giả định để minh họa phép cộng.
+Thử [luồng học vụ](luong-truy-van.html#chat), [thay đổi tài liệu](luong-truy-van.html#documents) hoặc [đọc DDL ClickHouse](luong-truy-van.html#offline) ngoại tuyến. Số học sinh trong mô phỏng là giả định để minh họa phép cộng.
 
 ## Thêm và cập nhật tài liệu
 
 1. Trên bản demo cục bộ, chọn `gd_minhtri` và kiểm tra đúng nguồn. Mở **Tài liệu → Tạo tệp** hoặc **Chọn tệp từ máy**. Chỉ dùng nội dung mẫu vì tệp này được chia sẻ trong cùng nguồn.
-2. Ví dụ, tạo `giao-nhan.md` trong nguồn bán hàng và nhập “Thời hạn giữ hàng tại quầy là 48 giờ kể từ lúc gửi thông báo.” Bấm **Lưu tài liệu**. Máy chủ tự lập chỉ mục, không cần chạy lệnh nhập dữ liệu.
-3. Trở về **Chat** và hỏi “Thời hạn giữ hàng tại quầy là bao lâu?”. Kiểm tra câu trả lời và nguồn `giao-nhan.md`. Sửa 48 giờ thành 24 giờ, lưu lại và hỏi cùng câu. Đối chiếu phiên bản tệp khi kiểm tra kết quả mới.
+2. Ví dụ, tạo `thu-vien.md` trong nguồn học vụ và nhập “Thời hạn giữ sách tại thư viện là 48 giờ kể từ lúc gửi thông báo.” Bấm **Lưu tài liệu**. Máy chủ tự lập chỉ mục, không cần chạy lệnh nhập dữ liệu.
+3. Trở về **Chat** và hỏi “Thời hạn giữ sách tại thư viện là bao lâu?”. Kiểm tra câu trả lời và nguồn `thu-vien.md`. Sửa 48 giờ thành 24 giờ, lưu lại và hỏi cùng câu. Đối chiếu phiên bản tệp khi kiểm tra kết quả mới.
 4. Nếu có người đã lưu thay đổi khác, mở lại bản mới nhất và đối chiếu trước khi lưu. Vai trò khác như `gv_thilan` có thể tra cứu tài liệu dùng chung trong phạm vi của mình.
 
-[Bộ lập chỉ mục](../backend/company_docs.py) quét nền theo chu kỳ mặc định 2 giây và kiểm tra lại khi tìm kiếm hoặc đọc trạng thái. Bản demo dùng `data/company_docs/school/` và `data/company_docs/retail/`. Tệp ở thư mục gốc của từng nguồn dùng chung. Thư mục con mang tên tài khoản chỉ phục vụ tài khoản đó. [Bộ tìm kiếm](../backend/company_index.py) xếp hạng các đoạn theo cụm từ và từ khóa, hỗ trợ tiếng Việt không dấu. Không cần dịch vụ tạo vector. Một vài đoạn khớp không đủ để tính tổng doanh thu hay sĩ số.
+[Bộ lập chỉ mục](../backend/company_docs.py) quét nền theo chu kỳ mặc định 2 giây và kiểm tra lại khi tìm kiếm hoặc đọc trạng thái. Tệp ở thư mục `data/company_docs/school/` dùng chung cho nguồn học vụ. Thư mục con mang tên tài khoản chỉ phục vụ tài khoản đó. [Bộ tìm kiếm](../backend/company_index.py) xếp hạng các đoạn theo cụm từ và từ khóa, hỗ trợ tiếng Việt không dấu. Không cần dịch vụ tạo vector. Một vài đoạn khớp không đủ để tính tổng sĩ số.
 
 | Cách đưa tệp vào | Giới hạn hiện tại |
 |---|---|
@@ -46,20 +39,12 @@ Thử [luồng học vụ](luong-truy-van.html#chat), [thay đổi tài liệu](
 
 ## Phiên và công cụ đang dùng
 
-1. [Máy chủ](../backend/live_schema.py) phân biệt kết nối trực tiếp và tệp tĩnh. `POST /api/live-schema/database` nhận JSON, ví dụ `{"persona":"gd_minhtri","dialect":"demo"}`. Phản hồi `kind=live` có `schema_id`, `source_label`, danh mục đã lọc và `revision`. Để xem tệp, `POST /api/live-schema/inspect` nhận `sql` và `dialect`. Chỉ khi chọn tệp cho Chat, `POST /api/live-schema/connect` mới nhận thêm `persona` để đối chiếu với các nguồn đã đăng ký.
+1. [Máy chủ](../backend/live_schema.py) dùng `dialect: "clickhouse"` trong bản demo. `GET /api/live-schema/sample` trả DDL mẫu. `POST /api/live-schema/inspect` nhận `sql` và `dialect` để tra cấu trúc. `POST /api/live-schema/connect` nhận thêm `persona`. Tệp mẫu học vụ nguyên bản cho phiên `school`, DDL riêng cho phiên `metadata`. Để kết nối trực tiếp, `POST /api/live-schema/database` nhận `persona`, `dialect`, `host`, `database`, `user` và thông tin `password`, `port`, `tls` theo cấu hình. Phản hồi `kind=live` có `schema_id`, `source_label`, danh mục đã lọc và `revision`.
 2. [Chat](../backend/schema_chat.py) nhận `persona`, `message` và `schema_id` qua `POST /api/chat` hoặc `POST /api/chat/stream`. Giữ cookie phiên và cùng nguồn gốc với trang khi gọi API. Dùng `GET /api/live-schema/connection` để xem trạng thái. `POST /api/live-schema/disconnect` nhận `schema_id` và `persona` để ngắt. Mỗi phiên trình duyệt giữ một nguồn tối đa 30 phút. Đổi vai trò, thay kết nối hoặc hết phiên thì kết nối lại. Chỉ bỏ `schema_id` để hỏi học vụ mặc định khi đã thoát kết nối trực tiếp.
-3. [SchemaSession](../backend/mcp_middleware/schema_session.py) tìm tên bảng, cột và nhãn liên quan trong danh mục đã lọc. Khi dùng mô hình, ngữ cảnh ban đầu lấy tối đa 4 bảng phù hợp và giới hạn phần JSON này ở 1.200 ký tự. `describe_data` có thể tra thêm kiểu, khóa và đường nối. Phiên `metadata` chỉ có công cụ này. Phiên `live` và `data` có thêm `query_data` để tính số liệu. `search_documents` chỉ có khi nguồn gắn với kho tài liệu được phép. Nguồn học vụ truy vấn ClickHouse qua MCP.
+3. [SchemaSession](../backend/mcp_middleware/schema_session.py) tìm tên bảng, cột và nhãn liên quan trong danh mục đã lọc. Khi dùng mô hình, ngữ cảnh ban đầu lấy tối đa 4 bảng phù hợp và giới hạn phần JSON này ở 1.200 ký tự. `describe_data` có thể tra thêm kiểu, khóa và đường nối. Phiên `metadata` chỉ có công cụ này. Phiên `live` có thêm `query_data` để tính số liệu. `search_documents` chỉ có khi nguồn gắn với kho tài liệu được phép. Nguồn học vụ truy vấn ClickHouse qua MCP.
 4. [API tài liệu](../backend/document_routes.py) trả danh sách qua `GET /api/documents?persona=...` và nhận thêm `schema_id` khi có kết nối. `GET /api/documents/read` thêm `name` để mở tệp văn bản dùng chung trong demo. `POST /api/documents/save` nhận `persona`, `name`, `text`, `schema_id` nếu có và `version` khi sửa. Ghi yêu cầu cùng nguồn gốc với trang demo. Mã 409 báo xung đột phiên bản.
 
-**Kết nối trực tiếp (`live`).** [Bộ đọc](../backend/mcp_middleware/live_query.py) nhận tên từ `describe_data` và tham số có kiểu, không nhận SQL tùy ý. `count` đếm dòng, `count_distinct` đếm giá trị khác nhau bỏ qua `NULL`. `sum`, `avg`, `min`, `max` dùng cột số thuộc `metrics`. Có thể nhóm tối đa 3 cột, kết hợp tối đa 8 phép so sánh bằng với `AND`, nhận mặc định 20 dòng và tối đa 50 dòng. Nếu `more=true`, kết quả còn nhóm khác. Trên DB mẫu, `{"table":"orders","metric":"sum","column":"total","group_by":"customers.name"}` cho An 350.000 đ, Bình 250.000 đ và Chi 300.000 đ khi dữ liệu chưa đổi.
-
-Một đường nối trên sơ đồ chỉ cho biết quan hệ. Khi nhóm hoặc lọc qua bảng khác, dùng trường có trong `lookups`. Máy chủ cần một đường khóa ngoại rõ ràng đến khóa duy nhất, đủ mọi cặp cột của khóa ghép, tối đa 4 bước theo chiều từ bảng con đến bảng cha. Nếu `orders` có cả `buyer_id` và `seller_id` cùng trỏ tới `customers.id`, bộ đọc không tự chọn một trong hai. Hãy nhóm theo mã người mua hoặc người bán ở `orders` nếu cột đó khả dụng. Với ClickHouse, khóa chính và khóa sắp xếp không chứng minh tính duy nhất. Kết nối trực tiếp chỉ tổng hợp trong từng bảng ClickHouse.
-
-**Mẫu bán hàng và hồ sơ SQLite (`data`).** [Bộ đọc](../backend/mcp_middleware/schema_reader.py) nhận đối số có kiểu. Ví dụ tương ứng với câu hỏi về doanh thu là `{"table":"orders","metric":"sum","column":"amount","group_by":"branches.name"}`. Máy chủ kiểm tra quyền trên cả hai bảng rồi nối theo cặp `(tenant_id, branch_id)`. `count` đếm dòng. Các phép tính khác chỉ dùng cột số đã cấp, loại trừ khóa và mã. Có thể thu hẹp danh sách bằng `metrics`. Công cụ hỗ trợ `count`, `sum`, `avg`, `min`, `max`, tối đa một chiều nhóm và một quan hệ tra cứu trực tiếp, 8 điều kiện bằng, tối đa 50 dòng kết quả. Các mẫu câu cục bộ chỉ nhận một phần các phép tính này. Có thể xem [hồ sơ và quyền mẫu](../examples/mcp_schema/profile.json).
-
-**Hồ sơ SQLite cho triển khai có xác thực.** Đặt `MCP_SCHEMA_CONFIG` trỏ tới hồ sơ máy chủ. Chế độ này tắt kết nối trực tiếp, thay hồ sơ mẫu và cần middleware xác thực gán `request.state.mcp_schema_subject` độc lập với vai trò trên web. Bộ đọc kiểm tra cấu trúc đã đăng ký, quyền, tệp đích và mở SQLite ở chế độ chỉ đọc. Tải DDL của PostgreSQL, MySQL hay ClickHouse không tự thiết lập kết nối tới các hệ đó.
-
-**Tài liệu của đơn vị.** Khi đặt `MCP_DOCS_DIR` hoặc `MCP_SCHEMA_CONFIG`, quyền ghi demo bị tắt. Với nguồn SQLite riêng, middleware phải xác thực người dùng, gắn `request.state.mcp_schema_subject` có quyền đọc và `request.state.mcp_docs_space` dạng `org_<slug>`. Máy chủ tra tệp trong thư mục `org_<slug>/` dưới `MCP_DOCS_DIR` hoặc `data/company_docs/`. Ứng dụng chỉ đọc các tài liệu này. Không dùng vai trò mẫu trong trình duyệt để xác thực người dùng thật.
+**Kết nối trực tiếp (`live`).** [Bộ đọc](../backend/mcp_middleware/live_query.py) nhận tên từ `describe_data` và tham số có kiểu, không nhận SQL tùy ý. `count` đếm dòng, `count_distinct` đếm giá trị khác nhau bỏ qua `NULL`. `sum`, `avg`, `min`, `max` dùng cột số thuộc `metrics`. Có thể nhóm tối đa 3 cột, kết hợp tối đa 8 phép so sánh bằng với `AND`, nhận mặc định 20 dòng và tối đa 50 dòng. Nếu `more=true`, kết quả còn nhóm khác. Ví dụ `{"table":"kho_sach","metric":"count"}` đếm dòng trong bảng `kho_sach` đã kết nối. Kết nối trực tiếp chỉ tổng hợp trong từng bảng vì khóa chính và khóa sắp xếp ClickHouse không đảm bảo giá trị duy nhất.
 
 **Tìm kiếm học vụ.** [Host](../backend/chat_host/llm_agent.py) và [`describe_data`](../backend/mcp_middleware/registry.py) dùng chung [bộ tìm kiếm](../backend/mcp_middleware/discovery.py) theo bảng và cột trong phạm vi quyền. [Danh mục ngữ cảnh](../backend/chat_host/context_budget.py) ưu tiên cột khớp, mặc định tối đa 1.200 ký tự. Ví dụ “Thống kê HS cần follow-up tuần 20 có điểm kỹ năng dưới 5” khớp `weekly_remarks.week_no`, `weekly_remarks.need_attention` và `program_rubrics.skill_score` khi được cấp cả hai bảng. Đây là [ca kiểm thử tìm cột](../backend/test_schema_retrieval.py). Trước khi thống kê cần xác định năm, kỳ và quy tắc chọn chương trình. Tên và kiểu trùng nhau chỉ gợi ý khóa nối. [MCP học vụ](../backend/mcp_middleware/server.py) vẫn kiểm tra SQL rồi chuyển sang view theo quyền.
 

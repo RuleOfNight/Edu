@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from backend import live_schema
 from backend.company_docs import documents
 from backend.config import mint_app_jwt
+from backend.school_accounts import accounts
 from backend.mcp_middleware.auth_header import MiddlewareError, authenticate_and_load_scope
 from backend.mcp_middleware.registry import authorized_tables, has_school_context
 
@@ -42,7 +43,8 @@ router = APIRouter(prefix='/api/documents', dependencies=[Depends(_same_origin)]
 
 def _editable(request, scope):
     # A demo persona is selectable, not authentication. Only the local operator can edit it.
-    return bool(scope[0] in ('school', 'retail') and scope[1] == 'gd_minhtri'
+    account = accounts().get(scope[1]) if scope[0] in ('school', 'retail') else None
+    return bool(account and account.role_code == 'GROUP_DIRECTOR'
                 and 'MCP_DOCS_DIR' not in os.environ and 'MCP_SCHEMA_CONFIG' not in os.environ
                 and request.client and request.client.host in ('127.0.0.1', '::1')
                 and re.fullmatch(r'(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?', request.headers.get('host', ''), re.I)

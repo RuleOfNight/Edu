@@ -7,11 +7,12 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%230d9488'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Ctext x='18' y='22' text-anchor='middle' fill='white' font-family='Arial' font-weight='800' font-size='11'%3EMCP%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/static/fonts.css?v=20261228ui" />
   <link rel="stylesheet" href="/static/styles.css?v=20261228ui" />
-  <link rel="stylesheet" href="/static/live-schema.css?v=20261228ui" />
-  <link rel="stylesheet" href="/static/chat.css?v=20261229c" />
-  <link rel="stylesheet" href="/static/theme.css?v=20261229d" />
-  <link rel="stylesheet" href="/static/scene.css?v=20261229c" />
-  <link rel="stylesheet" href="/static/shell.css?v=20261229c" />
+  <link rel="stylesheet" href="/static/live-schema.css?v=20261229merge" />
+  <link rel="stylesheet" href="/static/chat.css?v=20261229merge" />
+  <link rel="stylesheet" href="/static/theme.css?v=20261229merge" />
+  <link rel="stylesheet" href="/static/scene.css?v=20261229merge" />
+  <link rel="stylesheet" href="/static/shell.css?v=20261229merge" />
+  <link rel="stylesheet" href="/static/permissions.css?v=20261229merge" />
 </head>
 <body class="cinema withRail" data-theme="light" data-scene="paper">
   <!-- Icons from Lucide, ISC License. -->
@@ -67,6 +68,7 @@
         <button type="button" class="tab-btn" data-tab="documents" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-file-text"/></svg>Tài liệu</button>
         <button type="button" class="tab-btn" data-tab="reviews" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg>Câu báo sai</button>
         <button type="button" class="tab-btn debugOnly" data-tab="database" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg>Dữ liệu</button>
+        <button type="button" class="tab-btn debugOnly" data-tab="permissions" aria-pressed="false" aria-controls="tab-permissions"><svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>Quyền &amp; RLS</button>
         <button type="button" class="tab-btn debugOnly" data-tab="tools" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-wrench"/></svg>Công cụ MCP</button>
       </div>
       <nav class="workspace-nav debugOnly" aria-label="Khu vực kỹ thuật">
@@ -101,18 +103,17 @@
       <div class="wordmark" id="header-wordmark">LMS AI</div>
       <div class="threadHeading" id="thread-heading"></div>
       <span class="spacer"></span>
-      <button type="button" class="debugToggle" id="btn-debug" aria-pressed="false" title="Bật để xem nhật ký truy vấn, các bước xử lý và công cụ kỹ thuật"><svg class="icon" aria-hidden="true"><use href="#i-bug"/></svg><span>Debug</span></button>
+      <button type="button" class="debugToggle" id="btn-debug" aria-pressed="false" title="Bật để xem nhật ký truy vấn, chi tiết từng bước và công cụ kỹ thuật"><svg class="icon" aria-hidden="true"><use href="#i-bug"/></svg><span>Debug</span></button>
       <button type="button" class="newChat" id="btn-new-compact" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới"><svg class="icon" aria-hidden="true"><use href="#i-message-square-plus"/></svg></button>
     </header>
 
-  <section id="live-schema-panel" aria-label="Chọn schema cho MCP" hidden></section>
+  <section id="live-schema-panel" aria-label="Chọn schema ClickHouse cho MCP" hidden></section>
   <section id="simulation-panel" aria-label="Mô phỏng ngoại tuyến" hidden>
     <div class="simulation-bar">
       <nav class="simulation-nav" aria-label="Chọn mô phỏng">
         <a href="#mo-phong" data-src="/mo-phong/luong-truy-van.html">Luồng truy vấn</a>
         <a href="#kien-truc" data-src="/mo-phong/kientrucdongian.html">Kiến trúc</a>
         <a href="#phan-quyen" data-src="/mo-phong/quyen-mcp.html">Phân quyền MCP</a>
-        <a href="#ban-hang" data-src="/mo-phong/luong-truy-van/ban-hang-sqlite.html">Bán hàng SQLite</a>
       </nav>
       <span class="simulation-note">Dữ liệu mẫu · Không gọi API</span>
       <a id="open-simulation" target="_blank" rel="noopener noreferrer">Mở riêng ↗</a>
@@ -194,24 +195,27 @@
       <div class="tab-content" id="tab-database">
         <div class="db-toolbar">
           <div class="db-tier-pills">
-            <button type="button" class="pill-btn active" data-tier="ai_core">📊 ai_core · Quản trị demo</button>
-            <button type="button" class="pill-btn" data-tier="ai_mcp">👁️ ClickHouse ai_mcp Views</button>
-            <button type="button" class="pill-btn" data-tier="postgres">🏦 PostgreSQL OLTP (29 bảng)</button>
+            <button type="button" class="pill-btn active" data-tier="ai_core">ClickHouse ai_core · Bảng</button>
+            <button type="button" class="pill-btn" data-tier="ai_mcp">ClickHouse ai_mcp · View</button>
           </div>
           <div class="db-actions">
-            <button type="button" class="btn btn-sm btn-primary" id="btn-run-sync">🔄 Chạy Đồng bộ 1 chiều (ETL)</button>
+            <button type="button" class="btn btn-sm" id="db-source-link" aria-controls="tab-permissions" title="Xem cấu trúc bảng ClickHouse của Học vụ" hidden><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg>Bảng nguồn ClickHouse</button>
+            <button type="button" class="btn btn-sm btn-primary" id="db-refresh" title="Đọc lại danh mục và dữ liệu ClickHouse">Làm mới</button>
           </div>
         </div>
 
         <div class="db-layout">
-          <div class="db-table-list" id="db-table-list">
-            <div class="muted-note">Đang tải danh sách bảng...</div>
+          <div class="db-table-list">
+            <button type="button" id="db-permission-link" class="db-tbl-item" title="Xem ai_core.permission của tài khoản đang chọn" hidden>
+              <span class="db-tbl-name">permission</span><span class="badge badge-slate">Quyền &amp; RLS</span>
+            </button>
+            <div id="db-table-list"><div class="muted-note">Đang tải danh sách bảng...</div></div>
           </div>
           <div class="db-data-view">
             <div class="db-data-head">
               <div>
                 <div class="db-cur-title" id="db-cur-title">Chọn 1 bảng ở cột bên trái</div>
-                <div class="db-cur-meta" id="db-cur-meta">Dữ liệu thật đọc trực tiếp từ Docker ClickHouse / PostgreSQL</div>
+                <div class="db-cur-meta" id="db-cur-meta">Dữ liệu đọc trực tiếp từ ClickHouse</div>
               </div>
               <input type="text" id="db-filter-input" class="ctrl-input db-filter" placeholder="Lọc nhanh trên bảng đang xem..." />
             </div>
@@ -222,13 +226,29 @@
         </div>
       </div>
 
+      <section class="tab-content debugOnly" id="tab-permissions" aria-label="Quyền và bảo mật theo dòng">
+        <div class="perm-pane">
+          <header class="perm-toolbar">
+            <h2>Quyền &amp; RLS</h2>
+            <span class="perm-readonly"><svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>Chỉ đọc</span>
+            <button type="button" class="btn btn-sm" id="perm-refresh">Tải lại</button>
+          </header>
+          <div class="perm-sections" role="group" aria-label="Nội dung kiểm tra">
+            <button type="button" id="perm-grants" aria-controls="perm-content" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>Quyền tài khoản</button>
+            <button type="button" id="perm-source" aria-controls="perm-content" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg>Bảng nguồn ClickHouse</button>
+          </div>
+          <div id="perm-content"></div>
+        </div>
+        <dialog id="perm-detail" aria-labelledby="perm-detail-title"></dialog>
+      </section>
+
       <!-- ==================== TAB 3: MCP TOOLS & BUSINESS DEFINITIONS ==================== -->
       <div class="tab-content" id="tab-tools">
         <div class="scroll-pad">
           <div class="sec-card">
             <div class="sec-card-head"><div>
               <h3>Các công cụ MCP hoạt động thế nào?</h3>
-              <p>Chọn một câu hỏi để xem cách xử lý, tham số và ví dụ. AI chỉ gọi công cụ cần cho từng câu hỏi. Các ví dụ dùng quyền cô Lan, khi chạy thử hệ thống dùng vai trò bạn đang chọn.</p>
+              <p>Chọn một câu hỏi để xem cách xử lý, tham số và ví dụ. AI chỉ gọi công cụ cần cho từng câu hỏi. Ví dụ chạy thử dùng quyền của tài khoản đang chọn.</p>
               <p>Máy chủ xác minh JWT để biết người hỏi. Công cụ không nhận user_id từ AI. ClickHouse lọc dữ liệu theo ai_core.permission kể cả khi AI không gọi get_my_scope.</p>
             </div></div>
             <div id="tools-spec-grid"></div>
@@ -249,7 +269,7 @@
               <div class="tool-runner-row">
                 <select id="lab-tool-select" class="ctrl-select">
                   <option value="get_my_scope">get_my_scope()</option>
-                  <option value="describe_data">describe_data(query)</option>
+                  <option value="describe_data">describe_data · Danh mục theo quyền</option>
                   <option value="find_entities">find_entities(...)</option>
                   <option value="query_data">query_data(sql, explanation)</option>
                   <option value="search_documents">search_documents(query)</option>
@@ -364,16 +384,17 @@
   <dialog class="threadDialog" id="thread-dialog" aria-label="Quản lý cuộc trò chuyện"></dialog>
 
   <div class="toast" id="toast" role="status">Đã sao chép!</div>
-  <script src="/static/mcp-guide.js?v=20261228ui"></script>
-  <script src="/static/documents.js?v=20261228ui"></script>
-  <script src="/static/live-database.js?v=20261228ui"></script>
+  <script src="/static/mcp-guide.js?v=20261229catalog"></script>
+  <script src="/static/documents.js?v=20261228iam"></script>
+  <script src="/static/live-database.js?v=20261229clickhouse"></script>
   <script src="/static/feedback.js?v=20261228ui"></script>
-  <script src="/static/scene.js?v=20261229c"></script>
-  <script src="/static/shell.js?v=20261229c"></script>
-  <script src="/static/chat-table.js?v=20261228ui"></script>
-  <script src="/static/column-labels.js?v=20261229"></script>
-  <script src="/static/markdown.js?v=20261229"></script>
-  <script src="/static/main.js?v=20261229c"></script>
-  <script src="/static/live-schema.js?v=20261228ui"></script>
+  <script src="/static/scene.js?v=20261229merge"></script>
+  <script src="/static/shell.js?v=20261229merge"></script>
+  <script src="/static/chat-table.js?v=20261229merge"></script>
+  <script src="/static/column-labels.js?v=20261229merge"></script>
+  <script src="/static/markdown.js?v=20261229merge"></script>
+  <script src="/static/permissions.js?v=20261229merge"></script>
+  <script src="/static/main.js?v=20261229merge"></script>
+  <script src="/static/live-schema.js?v=20261229merge"></script>
 </body>
 </html>

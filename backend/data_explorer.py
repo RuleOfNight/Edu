@@ -24,7 +24,8 @@ from backend.analytics_engine import (
 )
 from backend.chat_host.llm_agent import call_mcp_over_http
 from backend.chat_host.packet_store import packet_store
-from backend.config import DEMO_PERSONAS, PERSONA_BY_USERNAME, mint_app_jwt, require_postgres_url
+from backend.school_accounts import accounts
+from backend.config import mint_app_jwt, require_postgres_url
 from backend.mcp_middleware.auth_header import MiddlewareError, authenticate_and_load_scope
 from backend.mcp_middleware.executor import apply_egress_pii_dlp
 from backend.rag_embeddings import compute_semantic_embedding_64d, fold_vietnamese_ascii
@@ -35,7 +36,7 @@ POSTGRES_TABLES = [
     {"name": "org_programs", "group": "1. Tập đoàn & Cơ sở", "note": "3 Hệ đào tạo: Tiêu chuẩn (1), Chất lượng cao (2), Song ngữ Quốc tế (3)"},
     {"name": "org_academic_years", "group": "1. Tập đoàn & Cơ sở", "note": "Năm học 2025-2026"},
     {"name": "org_terms", "group": "1. Tập đoàn & Cơ sở", "note": "Cửa sổ nhập điểm học vụ (grading_open_at..close_at) tách khỏi lịch hành chính"},
-    {"name": "iam_accounts", "group": "2. Định danh SSO & RBAC", "note": "1 lãnh đạo (gd_minhtri) có 3 account_id ở 3 cơ sở + chứa password_hash/personal_email PII"},
+    {"name": "iam_accounts", "group": "2. Định danh SSO & RBAC", "note": "Danh sách tài khoản tại từng cơ sở"},
     {"name": "iam_roles", "group": "2. Định danh SSO & RBAC", "note": "Chứa BẪY DB THẬT: is_legacy_admin_flag=TRUE ở cả TEACHER và INTERN!"},
     {"name": "iam_account_roles", "group": "2. Định danh SSO & RBAC", "note": "Ánh xạ tài khoản ↔ vai trò"},
     {"name": "iam_permissions", "group": "2. Định danh SSO & RBAC", "note": "17 mã quyền SKE_* (kèm cờ env_enabled tắt quyền thử nghiệm)"},
@@ -45,7 +46,7 @@ POSTGRES_TABLES = [
     {"name": "acad_subjects", "group": "3. Lớp, Moving & Môn", "note": "14 môn có trùng biến thể ('Toán Tiểu học' vs 'Toán Song Ngữ', 4 môn Tiếng Anh)"},
     {"name": "acad_class_curricula", "group": "3. Lớp, Moving & Môn", "note": "Khung chương trình thực học từng lớp (chống bắt nhầm môn trùng tên)"},
     {"name": "hr_faculty_profiles", "group": "3. Lớp, Moving & Môn", "note": "Hồ sơ giảng viên (chứa mobile_phone & national_id_cccd PII bị DROP)"},
-    {"name": "hr_qualified_subjects", "group": "3. Lớp, Moving & Môn", "note": "BẪY SCHEMA: Chuyên môn có bằng cấp dạy (gv_minhtuan có 5 môn nhưng chỉ dạy Âm nhạc & Moving!)"},
+    {"name": "hr_qualified_subjects", "group": "3. Lớp, Moving & Môn", "note": "Chuyên môn và bằng cấp của giáo viên"},
     {"name": "acad_class_assignments", "group": "3. Lớp, Moving & Môn", "note": "NGUỒN PHÂN CÔNG LỚP THẬT (kèm bẫy soft-delete 12A1 & tài khoản bị khóa)"},
     {"name": "acad_moving_groups", "group": "3. Lớp, Moving & Môn", "note": "TRỤC 2: Lớp Moving UUID xuyên Khối 2–5 (MOV-ENG-B1) & IELTS Khối 10"},
     {"name": "acad_moving_instructors", "group": "3. Lớp, Moving & Môn", "note": "Giảng viên phụ trách nhóm Moving"},
@@ -64,7 +65,7 @@ POSTGRES_TABLES = [
 ALLOWED_PG_TABLE_NAMES = {t["name"] for t in POSTGRES_TABLES}
 
 PII_COLUMN_SET = {
-    "password_hash", "personal_email", "mobile_phone", "national_id_cccd", "birth_date",
+    "sso_subject", "password_hash", "personal_email", "mobile_phone", "national_id_cccd", "birth_date",
     "guardian_fullname", "guardian_phone", "guardian_email", "guardian_national_id", "residence_address",
 }
 TRAP_COLUMN_SET = {
@@ -115,7 +116,7 @@ def inspect_postgres_table(table_name: str, limit: int = 80, offset: int = 0) ->
             total_rows = int(cur.fetchone()["cnt"])
             cur.execute(f"SELECT * FROM {table_name} LIMIT %s OFFSET %s", (int(limit), int(offset)))
             raw = cur.fetchall()
-            cols = [d.name for d in cur.description]
+            cols = [d.name for d in cur.description if d.name not in PII_COLUMN_SET]
             rows = [{c: _serialize_val(r[c]) for c in cols} for r in raw]
     finally:
         conn.close()
@@ -145,7 +146,7 @@ def inspect_ai_mcp_for_persona(username: str, view_name: str, limit: int = 100) 
     if view_name not in AI_MCP_VIEWS:
         raise ValueError(f"Unknown ai_mcp view: {view_name}")
 
-    persona = PERSONA_BY_USERNAME[username]
+    persona = accounts()[username]
     token = mint_app_jwt(persona)
     tenant_hdr = ",".join(str(s) for s, _ in persona.memberships)
     try:
@@ -281,7 +282,10 @@ async def run_automated_security_suite(app: FastAPI) -> dict[str, Any]:
     tests: list[dict[str, Any]] = []
 
     async def call_as(username: str, tool: str, args: dict[str, Any], override_tenant: str | int | None = None):
-        p = PERSONA_BY_USERNAME[username]
+        p = accounts().get(username)
+        if not p:
+            return dict(is_error=True, http_status=403, blocked_stage='STEP_1_AUTH_SCOPE',
+                        error_message='Tài khoản không hoạt động.')
         tok = mint_app_jwt(p)
         thdr = str(override_tenant) if override_tenant is not None else ",".join(str(s) for s, _ in p.memberships)
         return await call_mcp_over_http(
@@ -343,7 +347,7 @@ async def run_automated_security_suite(app: FastAPI) -> dict[str, Any]:
     })
 
     # Exercise the same database account as an actual MCP tool call.
-    lan = PERSONA_BY_USERNAME["gv_thilan"]
+    lan = accounts()["gv_thilan"]
     runner = authenticate_and_load_scope("Bearer " + mint_app_jwt(lan), "101", engine).db_user
     probes = [
         (runner, "SELECT * FROM ai_core.fact_academic_scores LIMIT 1"),

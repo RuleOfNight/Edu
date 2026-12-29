@@ -250,6 +250,7 @@ window.createShell = ({ onNew, onOpen, onDebug, chatUrl = "/api/chat/" }) => {
     owner = next;
     threads = [];
     renderThreads();
+    if (!next) return null;
     let list = [];
     try { list = await transact("readonly", (store) => store.index("owner").getAll(next)); }
     catch { warn("Không đọc được lịch sử trên trình duyệt này."); }

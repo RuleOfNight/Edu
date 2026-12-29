@@ -19,7 +19,7 @@ from typing import Any
 from sqlglot import exp
 
 from backend.mcp_middleware.ast_firewall import FirewallResult
-from backend.mcp_middleware.auth_header import ImmutableExecutionScope, MiddlewareError
+from backend.mcp_middleware.auth_header import ImmutableExecutionScope, MiddlewareError, table_grants
 from backend.mcp_middleware.pruning import values_for, years_for
 from backend.mcp_middleware.registry import (
     TERM_SCOPED_VIEWS,
@@ -176,8 +176,7 @@ def _branch_acl(
     req_sub_names = _extract_str_column_values(ast, "subject_name")
 
     for vt in virtual_tables_used:
-        doms = set(VIRTUAL_TABLE_TO_DOMAINS.get(vt, []))
-        vt_grants = list(scope.grants) if "__any__" in doms else [g for g in scope.grants if g.domain in doms]
+        vt_grants = table_grants(scope.grants, vt)
         if not vt_grants:
             continue
         if any(g.grant_level in ("GROUP", "SCHOOL") for g in vt_grants):

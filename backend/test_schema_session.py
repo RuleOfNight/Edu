@@ -93,19 +93,66 @@ class SchemaSessionTests(IsolatedAsyncioTestCase):
         self.assertNotIn('symbols', client.context('symbols'))
         self.assertFalse(other.describe_data(query='items')['tables'])
 
-    def test_large_schema_pages_and_exact_search(self):
+    async def test_context_uses_only_visible_catalog_in_source_order(self):
+        names = ['zeta', 'west.items', 'docs', 'east.items', 'sales', 'alpha']
+        client = session(''.join(f'CREATE TABLE {name}(id INT, password_hash TEXT);' for name in names)
+                         + 'CREATE TABLE apiKey(id INT); CREATE TABLE private_data(email TEXT);')
+        with patch.object(client._search, 'find', side_effect=AssertionError('unexpected search')):
+            context = client.context('alpha')
+            for question in ('zeta', 'items', 'private_data', 'anything unrelated', ''):
+                self.assertEqual(client.context(question), context)
+        self.assertEqual(list(json.loads(context.splitlines()[-1])['tables']), names)
+        self.assertIn('describe_data(tables=[...])', context)
+        self.assertIn('Không suy ra số liệu', context)
+        listing = _decode(await client.call_tool('describe_data', {'names_only': True}))
+        self.assertEqual(listing, dict(table_count=len(names), table_names=names))
+        for denied in ('password_hash', 'apiKey', 'private_data', 'email'):
+            self.assertNotIn(denied, context)
+            self.assertIsNone(_decode(await client.call_tool('describe_data', {'tables': [denied]})))
+        selected = client.describe_data(query='alpha', tables=['docs', 'west.items'])
+        self.assertEqual(list(selected['tables']), ['docs', 'west.items'])
+
+    async def test_large_schema_pages_and_exact_search(self):
         sql = ''.join(f'CREATE TABLE object_{i}(id INT, value_{i} TEXT);' for i in range(300))
         sql += 'CREATE TABLE wide(' + ', '.join(f'field_{i} INT' for i in range(150)) + ', deepField REAL);'
         client = session(sql)
         self.assertEqual(client.describe_data()['next_offset'], 4)
         self.assertTrue(client.describe_data(offset=4)['tables'].get('object_4'))
         self.assertEqual(list(client.describe_data(query='object_297')['tables']), ['object_297'])
-        self.assertIn('wide', client.context('deep_field'))
-        self.assertLess(len(client.context('overview')), 1800)
+        context = client.context('deep_field')
+        self.assertEqual(context, client.context('overview'))
+        self.assertLess(len(context), 1800)
+        self.assertIn('names_only=true', context)
+        first = json.loads(context.splitlines()[-1])
+        self.assertEqual(first['next_offset'], len(first['table_names']))
+        more = _decode(await client.call_tool('describe_data', {'names_only': True, 'offset': first['next_offset']}))
+        self.assertEqual(first['table_names'] + more['table_names'], [f'object_{i}' for i in range(300)] + ['wide'])
+        self.assertNotIn('next_offset', more)
         self.assertIn('deepField', client.describe_data(query='deep_field')['tables']['wide']['columns'])
         table = client.describe_data(tables=['wide'])['tables']['wide']
         page = client.describe_data(tables=['wide'], column_offset=table['next_column_offset'])
         self.assertTrue(set(table['columns']).isdisjoint(page['tables']['wide']['columns']))
+
+    def test_compact_catalog_and_oversized_name_pages(self):
+        names = [f'stock_{i:03d}' for i in range(82)]
+        client = session(''.join(f'CREATE TABLE {name}(quantity INT);' for name in names))
+        catalog = json.loads(client.context('quantity').splitlines()[-1])
+        self.assertEqual(catalog, dict(table_count=len(names), table_names=names))
+
+        names = [f'group_{i}_' + 'a' * 240 for i in range(155)]
+        client = session(''.join(f'CREATE TABLE {name}(quantity INT);' for name in names))
+        page = json.loads(client.context(names[-1]).splitlines()[-1])
+        seen = []
+        while True:
+            self.assertLessEqual(len(json.dumps(page, ensure_ascii=False)), 14000)
+            self.assertTrue(page['table_names'])
+            seen.extend(page['table_names'])
+            if 'next_offset' not in page:
+                break
+            self.assertEqual(page['next_offset'], len(seen))
+            page = client.describe_data(names_only=True, offset=page['next_offset'])
+        self.assertEqual(seen, names)
+        self.assertFalse(client.describe_data(names_only=True, offset=len(seen))['table_names'])
 
     async def test_real_application_uses_only_server_bound_reader(self):
         class Reader:
@@ -128,6 +175,11 @@ class SchemaSessionTests(IsolatedAsyncioTestCase):
             tools = [s['name'] for s in kw['tool_specs']]
             self.assertEqual(tools, ['describe_data', 'query_data', 'finish'])
             self.assertNotIn('parcels', kw['scope_note'])
+            self.assertEqual(kw['scope_note'], client.context('parcels'))
+            self.assertIn('Đơn hàng', kw['scope_note'])
+            self.assertIn('branches.name', kw['scope_note'])
+            self.assertEqual(client.describe_data(names_only=True)['table_names'], ['orders'])
+            self.assertIsNone(_decode(await client.call_tool('describe_data', {'tables': ['parcels']})))
             meta = await kw['invoke']('describe_data', {'query': 'doanh thu'}, 1)
             orders = json.loads(kw['compact'](meta))['tables']['orders']
             self.assertEqual(orders['metrics'], ['amount'])
@@ -194,12 +246,17 @@ class SchemaSessionTests(IsolatedAsyncioTestCase):
         self.assertNotIn('paths', data)
         self.assertIn('schema.tên_bảng', client.local_answer(question))
         self.assertNotIn('→', client.local_answer(question))
-        self.assertNotIn('→', client.context(question))
         full = 'Bảng sales.orders nối với sales.customers thế nào?'
         edge = 'sales.orders(org, customer_id) → sales.customers(org, id)'
-        for answer in (client.local_answer(full), client.context(full)):
-            self.assertIn(edge, answer)
-            self.assertNotIn('archive.customers', answer)
+        self.assertIn(edge, client.local_answer(full))
+        self.assertNotIn('archive.customers', client.local_answer(full))
+        self.assertEqual(client.context(full), client.context(question))
+        self.assertIn('archive.customers', client.context(full))
+        self.assertIn(edge, client.context(full))
+        chosen = client.describe_data(tables=['sales.orders', 'sales.customers'])
+        self.assertEqual(list(chosen['tables']), ['sales.orders', 'sales.customers'])
+        self.assertEqual(chosen['paths'], [[dict(from_table='sales.orders', columns=['org', 'customer_id'],
+                                               to_table='sales.customers', references=['org', 'id'])]])
         self.assertFalse(client.describe_data(query='missing.customers')['tables'])
         selected = client.describe_data(query='sales.orders.grossTotal')['tables']
         self.assertEqual(list(selected), ['sales.orders'])
@@ -214,9 +271,11 @@ class SchemaSessionTests(IsolatedAsyncioTestCase):
         self.assertIn('main.products', client.local_answer('liệt kê các bảng'))
         self.assertEqual(list(client.describe_data(query='customer_id')['tables']), ['main.orders'])
         subset = json.loads(client.context('line amount').splitlines()[-1])
-        self.assertIn('lineAmount', subset['tables']['main.orders']['matched_columns'])
+        self.assertIn('lineAmount', subset['tables']['main.orders']['columns'])
+        self.assertNotIn('matched_columns', subset['tables']['main.orders'])
+        self.assertIn('lineAmount', client.describe_data(query='line amount')['tables']['main.orders']['matched_columns'])
         self.assertIn('main.customers(id)', subset['foreign_keys'][0])
-        self.assertNotIn('main.products', str(subset))
+        self.assertEqual(list(subset['tables']), ['main.customers', 'main.orders', 'main.products'])
 
     async def test_broad_keyword_and_lookup_pagination(self):
         catalog = inspect_schema(''.join(f'CREATE TABLE ledger_{i}(assetValue INT);' for i in range(35)), 'sqlite')

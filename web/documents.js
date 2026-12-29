@@ -188,7 +188,7 @@ function createDocumentLibrary() {
       $("role").textContent = editable
         ? "Bạn có thể tạo và sửa tệp dùng chung. Sau khi lưu, chat tự tra nội dung mới."
         : ["school", "retail"].includes(data.space)
-          ? "Bạn có quyền đọc. Chọn vai trò giám đốc (gd_minhtri) để tạo hoặc sửa tài liệu dùng chung."
+          ? "Bạn có quyền đọc. Chỉ tài khoản quản lý được phép tạo hoặc sửa tài liệu dùng chung."
           : "Tài liệu do đơn vị quản lý. Bạn có thể tra cứu trong chat theo quyền được cấp.";
       const skipped = data.skipped ? ` · Bỏ qua ${data.skipped} tệp` : "";
       status(`Đã đồng bộ · ${files.length} tệp · ${shortVersion(data.revision)}${skipped}`);

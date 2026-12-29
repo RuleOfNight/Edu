@@ -6,10 +6,13 @@ Egress PII/Spotlighting policy, and the fixed LLM System Prompt Prefix (90% KV C
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from .discovery import discover, join_hints
 
 REGISTRY_YAML_PATH = Path(__file__).resolve().parent / "semantic_registry.yaml"
 
@@ -74,16 +77,11 @@ for vt_name, vt_meta in raw_vtables.items():
             UNTRUSTED_TEXT_COLUMNS.add(col_name.lower())
 
 
-from .discovery import discover, build_index, search, join_hints
-import copy
-
 _CONFIGURED = copy.deepcopy(VIRTUAL_TABLES)
-_INDEX = build_index(VIRTUAL_TABLES)
 
 
 def refresh_live_schema_from_clickhouse(ch_engine: Any) -> int:
     """Run at initialization before accepting requests. YAML can narrow a projection."""
-    global _INDEX
     found = discover(ch_engine)
     tables = {}
     names = {v['view_short']: name for name,v in _CONFIGURED.items()}
@@ -115,16 +113,7 @@ def refresh_live_schema_from_clickhouse(ch_engine: Any) -> int:
         ALLOWED_COLUMNS_BY_VTABLE[name]=set(t['columns'])
         ALL_ALLOWED_COLUMNS.update(t['columns'])
         UNTRUSTED_TEXT_COLUMNS.update(k for k,v in t['columns'].items() if v.get('untrusted_text'))
-    _INDEX = build_index(tables)
     return sum(len(t['columns']) for t in tables.values())
-
-
-def search_schema(allowed, query, limit=3):
-    return search(_INDEX, [n for n in allowed if n in VIRTUAL_TABLES], query, limit)
-
-
-def relevant(allowed, query, limit=5):
-    return list(search_schema(allowed, query, limit))
 
 
 def _short_ch_type(t: str) -> str:
@@ -181,46 +170,51 @@ def has_school_context(tables: list[str]) -> bool:
     return any(VIRTUAL_TABLES[name].get("context") == "school" for name in tables)
 
 
+def _shared_id_hints(tables: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Skip unrelated pairs in large selections. Shared IDs are candidates only."""
+    owners: dict[tuple[str, str | None], list[str]] = {}
+    by_left = {name: [] for name in tables}
+    for right, table in tables.items():
+        checked = set()
+        for column, spec in table["columns"].items():
+            if not column.endswith("_id"):
+                continue
+            previous = owners.setdefault((column, spec.get("type")), [])
+            for left in previous:
+                if left not in checked:
+                    by_left[left].extend(join_hints(tables, [left, right]))
+                    checked.add(left)
+            previous.append(right)
+    return [hint for group in by_left.values() for hint in group]
+
+
 def describe_data(allowed: list[str], requested: list[str], definitions: list[str], query: str = "") -> dict[str, Any]:
-    """Restrict both search and explicit table requests to the authorized catalog."""
+    """List the authorized catalog or describe exact names. Legacy query text is ignored."""
     visible = set(allowed).intersection(VIRTUAL_TABLES)
-    selected = visible.intersection(requested) if requested else visible
+    selected = {name: VIRTUAL_TABLES[name] for name in (requested or VIRTUAL_TABLES) if name in visible}
     result: dict[str, Any] = {"tables": {}, "definitions": {}}
-    if query:
-        matches = search_schema([n for n in allowed if n in selected], query)
-        requested = list(matches)
-        selected = set(requested)
-        result.update(ranked=requested, matched_columns=matches,
-                      join_hints=join_hints(VIRTUAL_TABLES, requested))
     if not selected:
         return result
-    for name in requested if query else VIRTUAL_TABLES:
-        table = VIRTUAL_TABLES[name]
-        if name not in selected or (definitions and not requested):
-            continue
-        if not requested:
-            result["tables"][name] = {"description": table.get("summary") or table["description"]}
-            continue
-        keys = list(table["columns"])
-        if query:
-            # A search is a preview. Exact tables= lookups retain the complete contract.
-            focus = matches[name] or keys[:4]
-            keys = list(dict.fromkeys([*focus, *(k for k in keys if k.endswith('_id'))]))[:10]
-        columns = {}
-        for key in keys:
-            spec = table["columns"][key]
-            columns[key] = {
-                "type": spec.get("type", ""),
-                "description": spec.get("desc") or spec.get("description", ""),
-                **{k: spec[k] for k in ("unit", "values") if k in spec},
+    if requested:
+        for name, table in selected.items():
+            columns = {
+                key: {
+                    "type": spec.get("type", ""),
+                    "description": spec.get("desc") or spec.get("description", ""),
+                    **{k: spec[k] for k in ("unit", "values") if k in spec},
+                }
+                for key, spec in table["columns"].items()
             }
-        result["tables"][name] = {"description": table.get("description", ""), "columns": columns}
-        if len(keys) < len(table["columns"]):
-            result["tables"][name]["columns_truncated"] = True
+            result["tables"][name] = {"description": table.get("description", ""), "columns": columns}
+        if len(selected) > 1:
+            result["join_hints"] = _shared_id_hints(selected)
+    elif not definitions:
+        for name, table in selected.items():
+            result["tables"][name] = {"description": table.get("summary") or table["description"]}
     # Listing field meanings alone must not prime the model with unrelated metrics.
     if not requested or definitions:
         for name, spec in BUSINESS_DEFINITIONS.items():
-            targets = selected.intersection(spec.get("tables", []))
+            targets = selected.keys() & spec.get("tables", [])
             if not targets or (definitions and name not in definitions):
                 continue
             entry = {"label": spec.get("label", name), "tables": sorted(targets)}

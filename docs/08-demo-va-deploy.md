@@ -39,25 +39,13 @@ Lệnh trên dừng demo và giữ dữ liệu. Thay `stop` bằng `down -v` đ�
 | `setup` | Nạp dữ liệu mẫu, tạo view và tài khoản, chạy xong thì thoát | Không dùng |
 | `sample-postgres` | Giữ dữ liệu gốc mẫu lúc nạp | Không dùng |
 
-AI chỉ đọc ClickHouse. `chat` không có mật khẩu quản trị ClickHouse và không có địa chỉ PostgreSQL. **Không chạy `setup` với cơ sở dữ liệu thật**, vì nó thay thế các bảng mà nó nạp.
+AI chỉ đọc ClickHouse. `chat` không có địa chỉ PostgreSQL. Nó giữ mật khẩu quản trị ClickHouse, vì phần kiểm tra quyền và tạo tài khoản theo từng người cần mật khẩu này. **Không chạy `setup` với cơ sở dữ liệu thật**, vì nó xóa rồi tạo lại các bảng trong PostgreSQL. Với nguồn thật dùng `backend.load_school`, lệnh này chỉ đọc PostgreSQL.
 
 ## Deploy lên máy chủ
 
-1. **Đưa image sang.** Đẩy `lms-chat:demo` lên kho image của công ty, hoặc xuất ra tệp bằng `docker save -o lms-chat.tar lms-chat:demo` rồi nạp bằng `docker load -i lms-chat.tar`.
-2. **Điền cấu hình** qua biến môi trường, không ghi vào image.
-
-   | Biến | Ý nghĩa |
-   |---|---|
-   | `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT` | Địa chỉ ClickHouse |
-   | `CLICKHOUSE_AUTH_READER_PASSWORD` | Tài khoản đọc bảng quyền |
-   | `CLICKHOUSE_SERVICE_PASSWORD` | Tài khoản đọc danh sách view và ghi nhật ký |
-   | `CLICKHOUSE_RLS_SECRET` | Khóa sinh mật khẩu cho tài khoản của từng người |
-   | `WIDGET_API_KEY`, `LLM_PROVIDER`, `LLM_MODEL` | Khóa và mô hình AI |
-   | `WIDGET_PERSONA` | Vai trò cố định khi chưa nối đăng nhập |
-
-   Có `WIDGET_API_KEY` thì trang chat đầy đủ gọi AI thêm một lượt sau mỗi câu trả lời để gợi ý câu tiếp theo theo giọng người dùng, bấm Tab để điền. Tên học sinh được che như khi hỏi. Không có khóa thì trang dùng các câu viết sẵn. Widget chưa có phần này.
-
-3. **Chạy** container `chat`, mở cổng cho reverse proxy, không mở thẳng ra internet. Giữ `/app/data` trong một volume vì lịch sử chat nằm ở đó. Chạy một bản duy nhất.
+1. **Dựng máy chủ** theo [deploy/README.md](../deploy/README.md). Thư mục đó có sẵn `compose.yaml` và lệnh tạo mật khẩu.
+2. **Mở cổng** cho reverse proxy, không mở thẳng ra internet.
+3. **Chạy một bản duy nhất** của `chat` và giữ volume của nó, vì lịch sử chat nằm ở đó.
 4. **Nối vào LMS.** Reverse proxy của LMS chuyển `/widget/v1/` và `/api/assistant/chat` tới container, có HTTPS, giữ nguyên `Host`, gửi `X-Forwarded-Proto` và tắt buffering.
 5. **Gắn widget** vào layout của LMS bằng hai thẻ script.
 

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from backend import feedback, schema_chat, widget_app
 from backend.chat_host import llm_agent
+from backend.school_fixtures import fake_directory
 
 URL = '/api/assistant/chat'
 ASK = dict(session_id='s1', message='Lớp nào thấp nhất?')
@@ -24,15 +25,20 @@ class WidgetAppTests(TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.seen = []
+        directory = patch.object(widget_app, 'accounts', return_value=fake_directory(self))
+        directory.start()
+        self.addCleanup(directory.stop)
 
-        async def answer(request, req, connection, persona, reader, model, school_chat, emit):
+        async def answer(request, req, connection, persona, reader, model, school_chat, emit, activity):
             self.seen.append((persona.username, model, request.app, req.debug_inspector))
             if req.message == 'lỗi':
                 raise RuntimeError('secret')
             if emit:
                 await emit('wire_log', dict(summary='secret'))
-                await emit('thinking_step', dict(step_id='ingress', label='secret', status='running'))
-                await emit('thinking_step', dict(step_id='mcp_1', label='Tính điểm', status='running'))
+                await activity('thinking_step', dict(step_id='ingress', status='running'))
+                await activity('thinking_step', dict(step_id='mcp_1', label='SELECT secret', status='running', public=True))
+                await activity('thinking_step', dict(step_id='mcp_1', label='Mình đang tính điểm trung bình.', status='running', public=True))
+                await activity('thinking_step', dict(step_id='mcp_1', status='done', label='Mình đang tính điểm trung bình.', public=True))
             llm_agent.save_chat_turn('s1', persona.username, req.message, RESULT['answer'], 'tr_secret',
                                      dict(choices=RESULT['choices'], scope_fingerprint='f'), dict(scope_fingerprint='f'))
             return dict(RESULT)
@@ -52,7 +58,8 @@ class WidgetAppTests(TestCase):
     def test_answer_history_and_nothing_else(self):
         text = self.web.post(URL, json=ASK).text
         self.assertEqual([x[7:] for x in text.splitlines() if x.startswith('event: ')],
-                         ['start', 'status', 'delta', 'table', 'choices', 'done'])
+                         ['start', 'status', 'step', 'status', 'step', 'step', 'delta', 'table', 'choices', 'done'])
+        self.assertIn('"state": "done", "text": "Mình đang tính điểm trung bình."', text)
         self.assertIn('{"columns": ["Lớp", "ĐTB CK"], "rows": [["10A2", "6,12"]], "scores": [1]}', text)
         plain = self.web.post(URL, json=dict(ASK, stream=False)).json()
         self.assertEqual(plain['tables'][0]['rows'], [['10A2', '6,12']])
@@ -128,15 +135,3 @@ class WidgetAppTests(TestCase):
                 pass
         with TestClient(widget_app.app) as web:
             self.assertEqual(web.get('/healthz').status_code, 200)
-
-    def test_chat_without_owner_password_installs_nothing(self):
-        from unittest.mock import MagicMock
-        from backend import analytics_engine as ch
-        for owner, installs in (('', 0), ('owner', 1)):
-            chat, used = ch.ClickHouseAllInEngine(), []
-            chat._get_client = lambda role: used.append(role) or MagicMock()
-            with patch.object(ch, 'CLICKHOUSE_OWNER_PASSWORD', owner), patch.object(ch, 'CLICKHOUSE_SERVICE_PASSWORD', 'x'), \
-                 patch.object(chat, '_install') as install, \
-                 patch('backend.mcp_middleware.registry.refresh_live_schema_from_clickhouse'):
-                chat.ensure_initialized()
-            self.assertEqual((install.call_count, used), (installs, ['service']))

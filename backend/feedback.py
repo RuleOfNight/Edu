@@ -17,7 +17,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend import live_schema
-from backend.config import DATA_DIR, PERSONA_BY_USERNAME
+from backend.school_accounts import accounts
+from backend.config import DATA_DIR
 
 PATH = DATA_DIR / 'feedback.sqlite'
 KEEP, SECONDS = 500, 2 * 60 * 60
@@ -56,7 +57,7 @@ def _public(row):
     item = dict(row)
     for key in ('earlier', 'source', 'queries'):
         item[key] = json.loads(item[key])
-    reporter = PERSONA_BY_USERNAME.get(item['persona'])
+    reporter = accounts().get(item['persona'])
     item['reporter'] = reporter.full_name if reporter else item['persona']
     return item
 
@@ -71,7 +72,7 @@ def accepted_reports():
 
 def _may_review(reviewer, username):
     """A reviewer sees only people whose campuses are all in their own charge."""
-    reporter = PERSONA_BY_USERNAME.get(username)
+    reporter = accounts().get(username)
     return bool(reporter and {s for s, _ in reporter.memberships} <= {s for s, _ in reviewer.memberships})
 
 

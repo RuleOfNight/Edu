@@ -79,6 +79,12 @@
       ui('evidence').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     }
   });
+  if (queryCases.mixed) {
+    const sales = document.createElement('a');
+    sales.href = 'luong-truy-van/ban-hang-sqlite.html';
+    sales.textContent = 'Bán hàng SQLite';
+    document.querySelector('.lab-footer').append(sales);
+  }
   ui('case').replaceChildren(...Object.entries(queryCases).map(([key, item]) => new Option(item.label, key)));
   ui('case').onchange = () => { location.hash = ui('case').value; };
   ui('reset').onclick = reset;

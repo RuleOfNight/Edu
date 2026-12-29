@@ -128,9 +128,10 @@ class QueryDiagnosticsTests(TestCase):
 
 
 class ProgressTests(TestCase):
-    def test_only_show_complete_explanation(self):
+    def test_only_show_complete_progress_not_table_explanation(self):
         from backend.chat_host.progress import intent
-        prefix = '{"explanation":"Tìm các đơn'
+        self.assertIsNone(intent('{"explanation":"Tìm các đơn đang chờ giao", "sql":"SELECT'))
+        prefix = '{"progress":"Tìm các đơn'
         self.assertIsNone(intent(prefix))
         self.assertIsNone(intent('{"sql":"SELECT 1"}'))
         msg = intent(prefix + ' đang chờ giao", "sql":"SELECT')
@@ -140,7 +141,7 @@ class ProgressTests(TestCase):
     def test_blocked_queries_are_distinct_from_empty_results(self):
         from backend.chat_host.progress import outcome
         def status(response):
-            return outcome('query_data', {}, response, 42)['status']
+            return outcome('query_data', {'progress': 'Tìm các đơn đang chờ giao'}, response, 42)['status']
         self.assertEqual('error', status({'error': {'data': {'details': {'rule': 'NO_SELECT_STAR'}}}}))
         for code, expected in [('OK', 'done'), ('ACCESS_DENIED', 'blocked')]:
             result = {'structuredContent': {'row_count': 0, 'status': code}}

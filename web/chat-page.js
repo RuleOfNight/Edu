@@ -10,6 +10,7 @@
     "Điểm trung bình cuối kỳ của từng lớp?",
     "Môn nào có nhiều điểm cuối kỳ dưới 5 nhất?",
   ];
+  let drawers = 0;
   let user, session, turns = [], running = null, pinned = true, suggestion = "", filled = "", guessing = null;
   const log = $("chat-messages");
   const input = $("chat-input");
@@ -70,6 +71,8 @@
     turns = thread.turns.slice();
     for (const turn of turns) {
       const view = exchange(turn.question);
+      turn.steps?.forEach(view.step);
+      view.settle(turn.ms);
       view.answer(turn.answer);
       turn.tables.forEach(view.table);
       view.finish(turn === turns.at(-1) ? turn.choices : []);
@@ -93,6 +96,62 @@
     }, shell);
   }
 
+  // The steps behind an answer, folded once it is done. Same look as the console.
+  function thoughts() {
+    const box = el("div", "thoughts live");
+    const toggle = el("button");
+    const title = el("span", "thoughtsTitle", "Các bước xử lý");
+    const drawer = el("div", "stepDrawer");
+    const list = el("ol", "stepList");
+    const items = new Map();
+    box.hidden = true;
+    toggle.type = "button";
+    list.setAttribute("aria-label", "Các bước xử lý");
+    drawer.id = `steps-${++drawers}`;
+    toggle.setAttribute("aria-controls", drawer.id);
+    toggle.append(title, icon("chevron-down"));
+    drawer.append(list);
+    box.append(toggle, drawer);
+    const show = (on) => {
+      box.classList.toggle("open", on);
+      toggle.setAttribute("aria-expanded", String(on));
+      drawer.inert = !on;
+    };
+    toggle.addEventListener("click", () => show(!box.classList.contains("open")));
+    show(true);
+    return {
+      box,
+      step({ id, state, text }) {
+        // "model" only announces what comes next. The step itself follows under its own id.
+        if (id === "model") return;
+        let item = items.get(id);
+        if (!item) {
+          item = el("li");
+          items.set(id, item);
+          list.append(item);
+        }
+        const stopped = state === "error";
+        item.className = state === "running" ? "run" : stopped ? "stop" : "";
+        const mark = el("span", "stepIcon");
+        mark.append(icon(stopped ? "ban" : id === "finish" ? "pen-line" : id === "ingress" ? "shield-check"
+          : id.startsWith("mcp_") ? "database" : "text-search"));
+        const words = el("div");
+        words.append(el("span", "stepText", text));
+        if (stopped) words.append(el("small", "stepStatus", "Gặp lỗi"));
+        item.replaceChildren(mark, words);
+        box.hidden = false;
+      },
+      settle(ms, failed) {
+        if (!box.classList.contains("live")) return;
+        box.classList.remove("live");
+        list.querySelectorAll(".run").forEach((item) => { item.className = failed ? "stop" : ""; });
+        title.textContent = failed ? "Đã dừng" : "Đã xử lý";
+        if (ms > 0) title.textContent += `${failed ? " sau" : " trong"} ${(ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giây`;
+        show(false);
+      },
+    };
+  }
+
   function exchange(question) {
     log.querySelector(".intro")?.remove();
     log.querySelectorAll(".answer-choices").forEach((box) => box.remove());
@@ -102,7 +161,8 @@
     wait.setAttribute("role", "status");
     const text = el("div", "answerText msg-answer");
     const tables = el("div", "msg-table-slot");
-    reply.append(el("strong", "", "LMS AI"), wait, text, tables);
+    const steps = thoughts();
+    reply.append(el("strong", "", "LMS AI"), wait, steps.box, text, tables);
     row.append(el("div", "question", question), reply);
     log.append(row);
     updateView();
@@ -110,6 +170,8 @@
     return {
       row,
       status(label) { if (label) wait.textContent = label; },
+      step: steps.step,
+      settle: steps.settle,
       answer(more) {
         source += more;
         text.innerHTML = window.markdown.formatSimpleMarkdown(source);
@@ -145,8 +207,9 @@
         actions.append(copy);
         reply.append(actions);
       },
-      fail(message) {
+      fail(message, ms) {
         wait.remove();
+        steps.settle(ms, true);
         text.textContent = message;
         text.setAttribute("role", "alert");
         reply.classList.add("failed");
@@ -200,7 +263,8 @@
     if (running || !user || !question) return;
     const controller = running = new AbortController();
     const id = session;
-    const turn = { question, picked, answer: "", tables: [], choices: [] };
+    const turn = { question, picked, answer: "", tables: [], choices: [], steps: [] };
+    const began = performance.now();
     filled = "";
     // A question that failed is not part of the chat.
     log.querySelectorAll(".exchange:has(.failed)").forEach((row) => row.remove());
@@ -224,7 +288,12 @@
       for await (const [kind, data] of events(response)) {
         if (controller.signal.aborted) return;
         if (kind === "status") view.status(data.text);
-        else if (kind === "delta") view.answer(data.text), turn.answer += data.text;
+        else if (kind === "step") {
+          view.step(data);
+          const saved = turn.steps.find((step) => step.id === data.id);
+          if (saved) Object.assign(saved, data);
+          else if (data.id !== "model") turn.steps.push(data);
+        } else if (kind === "delta") view.answer(data.text), turn.answer += data.text;
         else if (kind === "table") view.table(data), turn.tables.push(data);
         else if (kind === "choices") turn.choices = data.items;
         else if (kind === "error") { problem = data.message; break; }
@@ -232,6 +301,8 @@
         follow(view.row);
       }
       if (!finished) throw new Error();
+      turn.ms = performance.now() - began;
+      view.settle(turn.ms);
       view.finish(turn.choices);
       turns.push(turn);
       shell.save({
@@ -242,7 +313,7 @@
       guess(id, turn);
     } catch {
       if (controller.signal.aborted) return;
-      view.fail(problem);
+      view.fail(problem, performance.now() - began);
       input.value ||= question;
     } finally {
       controller.abort();

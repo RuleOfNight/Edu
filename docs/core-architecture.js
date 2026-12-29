@@ -67,7 +67,8 @@
   function selectCase() {
     const key = location.hash.slice(1);
     state = { restricted: false };
-    byId('scenario').value = Object.hasOwn(queryCases, key) ? key : key === 'ddl' ? 'offline' : 'mixed';
+    const fallback = queryCases.mixed ? 'mixed' : 'chat';
+    byId('scenario').value = Object.hasOwn(queryCases, key) ? key : key === 'ddl' ? 'offline' : fallback;
     draw();
   }
   byId('scenario').replaceChildren(...Object.entries(queryCases).map(([key, item]) => new Option(item.label, key)));

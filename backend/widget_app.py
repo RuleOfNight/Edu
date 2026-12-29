@@ -22,7 +22,8 @@ from starlette.concurrency import run_in_threadpool
 from backend import app as console, live_schema, schema_chat
 from backend.chat_host import next_prompt
 from backend.chat_host.llm_agent import clear_session, load_session_state
-from backend.config import BASE_DIR, PERSONA_BY_USERNAME
+from backend.config import BASE_DIR, SCHOOL_SESSION
+from backend.school_accounts import accounts
 from sdk.assistant_lite import Chat, History, _load_widget
 
 ASSETS = _load_widget(BASE_DIR / 'widget')
@@ -51,10 +52,11 @@ def current_user(request: Request) -> str:
 
 @asynccontextmanager
 async def lifespan(_app):
-    user = PERSONA_BY_USERNAME.get(os.getenv('WIDGET_PERSONA', ''))
-    if not user or not user.is_active:
-        raise RuntimeError('Đặt WIDGET_PERSONA trong .env thành một vai trò đang hoạt động, ví dụ gv_thilan.')
     await run_in_threadpool(console.engine.ensure_initialized)
+    # Only accounts from the verified IAM snapshot, the same list the console uses.
+    user = (await run_in_threadpool(accounts)).get(os.getenv('WIDGET_PERSONA', ''))
+    if not user or not user.is_active:
+        raise RuntimeError('Đặt WIDGET_PERSONA trong .env thành một tài khoản đang hoạt động, ví dụ gv_thilan.')
     await console.documents.start()
     try:
         yield
@@ -122,7 +124,12 @@ async def _ask(request, user, body, emit=None):
     req = _request(user, body.session_id, body.message)
     # The chat calls its tools through the console app, which stays inside this process.
     inner = Request({**request.scope, 'app': console.app}, request.receive)
-    return _public(await console._dispatch_chat(inner, req, emit))
+    # One server-side session per reader and chat, so its verified scope can be reused.
+    token = SCHOOL_SESSION.set(f'{user}:{body.session_id}')
+    try:
+        return _public(await console._dispatch_chat(inner, req, emit))
+    finally:
+        SCHOOL_SESSION.reset(token)
 
 
 def _history(user, session):
@@ -152,9 +159,12 @@ async def chat(body: Chat | History, request: Request, user: str = Depends(curre
         queue = asyncio.Queue()
 
         async def progress(kind, data):
-            # Name the current step only. The rest of the console's events never leave the server.
-            if kind == 'thinking_step' and data.get('status') == 'running' and data.get('step_id') != 'ingress':
-                await queue.put(('status', {'text': str(data.get('label') or '')[:160]}))
+            # PublicProgress already removed SQL, names and figures. No other console event leaves the server.
+            if kind == 'thinking_step' and data.get('label'):
+                text = str(data['label'])[:160]
+                if data.get('status') == 'running':
+                    await queue.put(('status', {'text': text}))
+                await queue.put(('step', {'id': data['step_id'], 'state': data['status'], 'text': text}))
 
         async def work():
             try:
@@ -210,7 +220,7 @@ def forget(request: Request, session: str = Path(pattern=r'^[a-zA-Z0-9_-]{1,96}$
 
 @app.get('/api/assistant/me')
 def me(user: str = Depends(current_user)):
-    person = PERSONA_BY_USERNAME[user]
+    person = accounts()[user]
     return JSONResponse(dict(context=user, name=person.full_name, role=person.role_label), headers=HEADERS)
 
 

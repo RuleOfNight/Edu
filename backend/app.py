@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+import hmac
+import re
+import secrets
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Query
+from fastapi import APIRouter, FastAPI, HTTPException, Request, Query
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,15 +36,17 @@ from backend.config import (
     BASE_DIR,
     DEFAULT_LLM_MODEL,
     DEFAULT_LLM_PROVIDER,
-    DEMO_PERSONAS,
+    SCHOOL_SESSION, JWT_SECRET,
     KINGOFAPI_DEFAULT_BASE_URL,
     KINGOFAPI_DEFAULT_MODEL,
     KINGOFAPI_VN_BASE_URL,
-    PERSONA_BY_USERNAME,
+    clickhouse_demo,
     mint_app_jwt,
-    verify_app_jwt,
 )
 from backend.feedback import router as feedback_router
+from backend.permission_debug import router as permission_debug_router
+from backend.school_accounts import accounts
+from backend import live_schema
 from backend.data_explorer import (
     inspect_ai_mcp_for_persona,
     inspect_postgres_table,
@@ -50,8 +55,8 @@ from backend.data_explorer import (
     run_automated_security_suite,
 )
 from backend.live_schema import InvalidSchema, router as live_schema_router
-from backend.mcp_middleware.auth_header import invalidate_scope_cache
-from backend.mcp_middleware.executor import get_cache_stats, invalidate_query_cache
+from backend.mcp_middleware.auth_header import invalidate_scope_cache, MiddlewareError, school_scope
+from backend.mcp_middleware.executor import get_cache_stats
 from backend.mcp_middleware.registry import BUSINESS_DEFINITIONS, REGISTRY_VERSION, VIRTUAL_TABLES
 from backend.mcp_middleware.server import MCP_TOOLS_SPEC, router as mcp_router
 from backend.schema_chat import dispatch_chat
@@ -82,8 +87,9 @@ async def lifespan(_app: FastAPI):
         yield
         return
     engine.ensure_initialized()
-    # Sync is an explicit admin action. Never connect to the source on startup.
-    if engine.is_populated():
+    # IAM is required before school traffic. Full academic ETL remains an explicit action.
+    engine.authorization_version()
+    if not clickhouse_demo() and engine.is_populated():
         cached_trace = load_last_sync_trace()
         if cached_trace:
             engine.last_sync_at = cached_trace.get("sync_timestamp")
@@ -112,10 +118,58 @@ app.include_router(mcp_router)
 app.include_router(live_schema_router)
 app.include_router(document_router)
 app.include_router(feedback_router)
+app.include_router(permission_debug_router)
+
+
+@app.middleware('http')
+async def demo_session(request: Request, call_next):
+    # Reject requests to the entire source and sync namespaces before selecting a session.
+    if clickhouse_demo() and (request.url.path + '/').startswith(('/api/explorer/postgres/', '/api/sync/')):
+        return JSONResponse({'detail': 'Not Found'}, 404)
+    # External SDK sessions and /mcp have their own authentication path.
+    if (not request.url.path.startswith('/api/') or getattr(request.app.state, 'mcp_session', None) is not None
+            or getattr(request.state, 'mcp_schema_subject', None) is not None):
+        return await call_next(request)
+    if os.getenv('MCP_SCHOOL_DEMO') != '1':
+        return JSONResponse({'detail': 'Chức năng chọn tài khoản cục bộ đã tắt.'}, 403)
+    headers = request.headers
+    if (not request.client or request.client.host not in ('127.0.0.1', '::1')
+            or len(headers.getlist('host')) != 1
+            or not re.fullmatch(r'(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?', headers['host'], re.I)
+            or len(headers.getlist('origin')) > 1
+            or headers.get('origin') not in (None, str(request.base_url).rstrip('/'))
+            or headers.get('sec-fetch-site') not in (None, 'same-origin', 'none')
+            or any(k.startswith('x-forwarded') or k in ('forwarded', 'x-real-ip', 'via', 'x-original-host',
+                      'cf-connecting-ip', 'x-mcp-schema-subject', 'x-mcp-docs-space') for k in headers)):
+        return JSONResponse({'detail': 'Chỉ dùng tài khoản thử nghiệm trên máy cục bộ.'}, 403)
+
+    def sign(sid):
+        return hmac.digest(JWT_SECRET.encode(), b'school-session:' + sid.encode(), 'sha256').hex()
+
+    sid, _, signature = request.cookies.get('school_session', '').partition('.')
+    issue = (not re.fullmatch(r'[\w-]{32}', sid, re.ASCII) or not signature.isascii()
+             or not hmac.compare_digest(sign(sid), signature))
+    if issue:
+        sid = secrets.token_urlsafe(24)
+    token = SCHOOL_SESSION.set(sid)
+    try:
+        response = await call_next(request)
+        if issue:
+            response.set_cookie('school_session', f'{sid}.{sign(sid)}', path='/api', httponly=True,
+                                samesite='strict', secure=request.url.scheme == 'https')
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    finally:
+        SCHOOL_SESSION.reset(token)
+
+
+@app.exception_handler(MiddlewareError)
+async def authorization_error(request, exc):
+    return JSONResponse({'detail': exc.message}, exc.http_status)
 
 
 class ChatRequest(BaseModel):
-    persona: str = Field(default="gd_minhtri")
+    persona: str = Field(default="", max_length=128)
     session_id: str = Field(default="")
     message: str
     llm_provider: str = Field(default=DEFAULT_LLM_PROVIDER)
@@ -144,7 +198,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 
 class LabMcpRequest(BaseModel):
-    persona: str = Field(default="gv_thilan")
+    persona: str = Field(min_length=1, max_length=128)
     tool_name: str = Field(default="query_data")
     arguments: dict[str, Any] = Field(default_factory=dict)
     override_tenant: str | int | None = Field(default=None)
@@ -154,19 +208,7 @@ class LabMcpRequest(BaseModel):
 
 @app.get("/api/bootstrap")
 async def api_bootstrap() -> dict[str, Any]:
-    personas_out = []
-    for p in DEMO_PERSONAS:
-        tok = mint_app_jwt(p)
-        thdr = ",".join(str(s) for s, _ in p.memberships)
-        hdr, claims = verify_app_jwt(tok, thdr)
-        personas_out.append({
-            **asdict(p),
-            "strict_tenant_header": thdr,
-            "jwt_preview": f"{tok[:24]}...{tok[-14:]}",
-            "jwt_header": hdr,
-            "jwt_claims": claims,
-        })
-
+    personas_out = [p.display() for p in accounts().values()]
     return {
         "app_name": "AI Học vụ Liên cấp — V1 Demo (KingOfAPI + MCP + ClickHouse)",
         "registry_version": REGISTRY_VERSION,
@@ -195,25 +237,15 @@ async def api_bootstrap() -> dict[str, Any]:
         "ai_core_tables": AI_CORE_TABLES,
         "ai_mcp_views": AI_MCP_VIEWS,
         "mcp_tools_spec": MCP_TOOLS_SPEC,
-        "sync_trace_available": load_last_sync_trace() is not None,
+        "sync_trace_available": not clickhouse_demo() and load_last_sync_trace() is not None,
     }
 
 
-@app.get("/api/persona/{username}/jwt")
-async def api_mint_jwt(username: str) -> dict[str, Any]:
-    persona = PERSONA_BY_USERNAME.get(username)
-    if not persona:
-        raise HTTPException(status_code=404, detail=f"Unknown persona: {username}")
-    token = mint_app_jwt(persona)
-    thdr = ",".join(str(s) for s, _ in persona.memberships)
-    header, claims = verify_app_jwt(token, thdr)
-    return {
-        "username": persona.username,
-        "token": token,
-        "strict_tenant_header": thdr,
-        "decoded_header": header,
-        "decoded_payload": claims,
-    }
+@app.get('/api/school-session')
+def school_session(request: Request, persona: str):
+    account = live_schema.default_persona(request, persona)
+    scope = school_scope(account)
+    return {**account.display(), 'history_key': scope.scope_fingerprint}
 
 
 async def _dispatch_chat(request: Request, req: ChatRequest, emit=None):
@@ -235,7 +267,7 @@ async def api_chat(req: ChatRequest, request: Request) -> dict[str, Any]:
 
 @app.post("/api/chat/stream")
 async def api_chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
-    if getattr(request.app.state, 'mcp_session', None) is None and req.persona not in PERSONA_BY_USERNAME:
+    if getattr(request.app.state, 'mcp_session', None) is None and req.persona not in accounts():
         raise HTTPException(status_code=404, detail='Unknown persona')
     queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
 
@@ -290,15 +322,18 @@ async def api_clear_chat(session_id: str) -> dict[str, Any]:
     return {"cleared": True, "session_id": session_id}
 
 
-@app.get("/api/sync/trace")
+postgres_router = APIRouter()
+
+
+@postgres_router.get("/api/sync/trace")
 async def api_get_sync_trace() -> dict[str, Any]:
     trace = engine.last_sync_summary or load_last_sync_trace()
     if not trace:
-        trace = run_one_way_sync(engine)
+        raise HTTPException(404, "Chưa có lần đồng bộ nào.")
     return trace
 
 
-@app.post("/api/sync/run")
+@postgres_router.post("/api/sync/run")
 async def api_run_sync() -> dict[str, Any]:
     trace_id = packet_store.start_trace(
         source="sync_worker_v5",
@@ -307,9 +342,9 @@ async def api_run_sync() -> dict[str, Any]:
         summary="Đồng bộ 1 chiều: Aiven PostgreSQL (29 bảng Sao Khuê Edu) → ClickHouse 25.8 (`EXCHANGE TABLES`)",
     )
     t0 = time.perf_counter()
+    engine.authorization_version(force=True)
     trace = run_one_way_sync(engine)
     invalidate_scope_cache()
-    invalidate_query_cache()
     invalidate_session_tool_cache()
     invalidate_pg_cache()
 
@@ -345,7 +380,7 @@ async def api_run_sync() -> dict[str, Any]:
     return {**trace, "trace_id": trace_id}
 
 
-@app.get("/api/sync/trace/download")
+@postgres_router.get("/api/sync/trace/download")
 async def api_download_sync_trace() -> Response:
     trace = engine.last_sync_summary or load_last_sync_trace() or {}
     raw = json.dumps(trace, ensure_ascii=False, indent=2)
@@ -356,12 +391,12 @@ async def api_download_sync_trace() -> Response:
     )
 
 
-@app.get("/api/explorer/postgres/tables")
+@postgres_router.get("/api/explorer/postgres/tables")
 async def api_pg_tables() -> dict[str, Any]:
     return {"tables": list_postgres_tables_meta()}
 
 
-@app.get("/api/explorer/postgres/{table_name}")
+@postgres_router.get("/api/explorer/postgres/{table_name}")
 async def api_pg_table_rows(
     table_name: str,
     limit: int = Query(default=80, ge=1, le=300),
@@ -371,6 +406,10 @@ async def api_pg_table_rows(
         return inspect_postgres_table(table_name, limit=limit, offset=offset)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+if not clickhouse_demo():
+    app.include_router(postgres_router)
 
 
 @app.get("/api/explorer/ai-core/tables")
@@ -384,6 +423,8 @@ async def api_core_table_rows(
     limit: int = Query(default=80, ge=1, le=300),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
+    if table_name == "permission":
+        raise HTTPException(403, "Xem quyền của tài khoản đang chọn trong thẻ Debug.")
     try:
         return engine.inspect_ai_core_table(table_name, limit=limit, offset=offset)
     except ValueError as exc:
@@ -393,10 +434,10 @@ async def api_core_table_rows(
 @app.get("/api/explorer/ai-mcp/{view_name}")
 async def api_mcp_view_rows(
     view_name: str,
-    persona: str = Query(default="gd_minhtri"),
+    persona: str = Query(min_length=1, max_length=128),
     limit: int = Query(default=100, ge=1, le=200),
 ) -> dict[str, Any]:
-    if persona not in PERSONA_BY_USERNAME:
+    if persona not in accounts():
         raise HTTPException(status_code=404, detail=f"Unknown persona: {persona}")
     try:
         return inspect_ai_mcp_for_persona(persona, view_name, limit=limit)
@@ -406,7 +447,7 @@ async def api_mcp_view_rows(
 
 @app.post("/api/lab/mcp-call")
 async def api_lab_mcp_call(req: LabMcpRequest) -> dict[str, Any]:
-    persona = PERSONA_BY_USERNAME.get(req.persona)
+    persona = accounts().get(req.persona)
     if not persona:
         raise HTTPException(status_code=404, detail=f"Unknown persona: {req.persona}")
 
@@ -468,7 +509,7 @@ async def api_download_trace(trace_id: str) -> Response:
 
 @app.get("/mo-phong/{asset:path}", include_in_schema=False)
 def serve_simulation(asset: str) -> FileResponse:
-    if asset not in SIMULATION_ASSETS:
+    if asset not in SIMULATION_ASSETS or (clickhouse_demo() and asset == "luong-truy-van/ban-hang-sqlite.html"):
         raise HTTPException(status_code=404)
     path = SIMULATION_DIR / asset
     if path.resolve() != path or not path.is_file():

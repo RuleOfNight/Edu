@@ -12,6 +12,7 @@ from typing import Any
 import clickhouse_connect
 
 from backend import rls
+from backend.school_permissions import SchoolPermissions
 from backend.config import (
     BASE_DIR,
     CLICKHOUSE_AUTH_READER_PASSWORD,
@@ -22,8 +23,6 @@ from backend.config import (
     CLICKHOUSE_PORT,
     CLICKHOUSE_QUERY_RUNNER_PASSWORD,
     CLICKHOUSE_QUERY_RUNNER_USER,
-    CLICKHOUSE_SERVICE_PASSWORD,
-    CLICKHOUSE_SERVICE_USER,
 )
 
 
@@ -128,6 +127,8 @@ class ClickHouseAllInEngine:
         self._tls = threading.local()
         self._init_lock = threading.Lock()
         self._initialized = False
+        self._principals: set[str] = set()
+        self._permissions = SchoolPermissions()
         self.server_version: str = ""
         self.last_sync_at: str | None = None
         self.last_sync_summary: dict[str, Any] | None = None
@@ -140,12 +141,8 @@ class ClickHouseAllInEngine:
         if role in cache:
             return cache[role]
 
-        if role == "service" and not CLICKHOUSE_SERVICE_PASSWORD:
-            role = "owner"
         if role == "owner":
             user, pw = CLICKHOUSE_OWNER_USER, CLICKHOUSE_OWNER_PASSWORD
-        elif role == "service":
-            user, pw = CLICKHOUSE_SERVICE_USER, CLICKHOUSE_SERVICE_PASSWORD
         elif role == "auth_reader":
             user, pw = CLICKHOUSE_AUTH_READER_USER, CLICKHOUSE_AUTH_READER_PASSWORD
         elif role == "query_runner":
@@ -173,23 +170,15 @@ class ClickHouseAllInEngine:
         with self._init_lock:
             if self._initialized:
                 return
-            # Without the owner password this process only reads. backend.demo_setup installs instead.
-            if CLICKHOUSE_OWNER_PASSWORD or not CLICKHOUSE_SERVICE_PASSWORD:
-                self._install()
-            self.server_version = str(self._get_client("service").command("SELECT version()")).strip()
+            ddl_text = _render_init_sql()
+            owner = self._get_client("owner")
+            self.server_version = str(owner.command("SELECT version()")).strip()
+            for stmt in _split_sql_statements(ddl_text):
+                owner.command(stmt)
+            rls.provision(owner, 'mcp_q_metadata')
             from backend.mcp_middleware.registry import refresh_live_schema_from_clickhouse
             refresh_live_schema_from_clickhouse(self)
             self._initialized = True
-
-    def _install(self) -> None:
-        ddl_text = _render_init_sql()
-        owner = self._get_client("owner")
-        first_install = not owner.command("EXISTS TABLE ai_core.permission")
-        for stmt in _split_sql_statements(ddl_text):
-            owner.command(stmt)
-        rls.provision(owner)
-        if first_install:
-            rls.seed_demo(owner)
 
     def get_engine_info(self) -> dict[str, Any]:
         self.ensure_initialized()
@@ -199,7 +188,7 @@ class ClickHouseAllInEngine:
             "host": f"{CLICKHOUSE_HOST}:{CLICKHOUSE_PORT}",
             "principals": {
                 "etl_owner": CLICKHOUSE_OWNER_USER,
-                "auth_scope_reader": f"{CLICKHOUSE_AUTH_READER_USER} (readonly=1, ONLY v_auth_*)",
+                "auth_scope_reader": f"{CLICKHOUSE_AUTH_READER_USER} (readonly=1, v_auth_* + IAM projection)",
                 "mcp_query_runner": "mcp_q_* (mcp_query_views, readonly=1, 5s, 256MB)",
             },
             "last_sync_at": self.last_sync_at,
@@ -239,6 +228,26 @@ class ClickHouseAllInEngine:
     # ------------------------------------------------------------------
     # Principal 1: `mcp_auth_reader` (ONLY used by `auth_header.py`!)
     # ------------------------------------------------------------------
+    def authorization_version(self, *, force=False):
+        self.ensure_initialized()
+        return self._permissions.refresh(self, force=force)
+
+    def fetch_school_accounts(self):
+        # The verified IAM snapshot also produced the grants for this exact revision.
+        return self._permissions.account_rows()
+
+    def ensure_principal(self, user):
+        with self._init_lock:
+            if user not in self._principals:
+                rls.provision(self._get_client('owner'), user)
+                self._principals.add(user)
+        # A cached answer must not survive removal of the user or its view-only role.
+        valid = self._get_client(user).query("""
+            SELECT currentUser() = {user:String} AND enabledRoles() = ['mcp_query_views']
+        """, parameters={'user': user}).result_rows
+        if not valid or not valid[0][0]:
+            raise AccessDeniedError('Invalid ClickHouse principal')
+
     def fetch_permissions(self, subject, year, keys):
         return self._run_select("auth_reader", """
             SELECT * EXCEPT(sso_subject, school_year_id, is_active)
@@ -246,15 +255,17 @@ class ClickHouseAllInEngine:
             ORDER BY ALL
         """, {"sub":subject, "year":year, "keys":list(keys)})["rows"]
 
-    def fetch_auth_org_summary(self, school_ids: list[int], year_id: int) -> list[dict[str, Any]]:
+    def fetch_auth_org_summary(self, school_ids: list[int], scope) -> list[dict[str, Any]]:
+        # get_my_scope must count the same classes as the scoped headcount tool.
         if not school_ids:
             return []
-        res = self._run_select(
-            "auth_reader",
-            "SELECT * FROM ai_mcp.v_auth_org_summary(p_school_ids = {sids:Array(UInt32)}, p_year_id = {year_id:UInt32})",
-            {"sids": [int(s) for s in school_ids], "year_id": int(year_id)},
-        )
-        return res["rows"]
+        return self.execute_as_query_runner("""
+            SELECT school_id, school_name, edu_level_code, grade_level_num, count() AS classroom_count
+            FROM ai_mcp.v_org_hierarchy(p_school_ids={schools:Array(UInt32)},
+                p_auth_year_id={year:UInt32}, p_year_ids={years:Array(UInt32)})
+            GROUP BY ALL ORDER BY ALL
+        """, {"schools": school_ids, "year": scope.school_year_id, "years": [scope.school_year_id]},
+            scope=scope)["rows"]
 
     # ------------------------------------------------------------------
     # Per-scope principals have SELECT on the approved views only.
@@ -293,7 +304,7 @@ class ClickHouseAllInEngine:
 
     def log_audit(self, entry: dict[str, Any]) -> None:
         self.ensure_initialized()
-        service = self._get_client("service")
+        owner = self._get_client("owner")
         cols = [
             "audit_id", "created_at", "school_ids", "school_year_id", "sso_subject",
             "username", "role_code", "db_principal", "tool_name", "status",
@@ -329,7 +340,7 @@ class ClickHouseAllInEngine:
             str(entry.get("scope_notice", "")),
             str(entry.get("error_message", "")),
         ]
-        service.insert("ai_core.audit_logs", [row], column_names=cols)
+        owner.insert("ai_core.audit_logs", [row], column_names=cols)
 
     def inspect_ai_core_table(self, table_name: str, limit: int = 80, offset: int = 0) -> dict[str, Any]:
         if table_name not in AI_CORE_TABLES:
@@ -338,9 +349,10 @@ class ClickHouseAllInEngine:
         owner = self._get_client("owner")
         total = int(owner.command(f"SELECT count() FROM ai_core.{table_name}"))
         order_clause = "ORDER BY created_at DESC" if table_name == "audit_logs" else ""
+        projection = '* EXCEPT(sso_subject)' if table_name in ('permission', 'audit_logs') else '*'
         res = self._run_select(
             "owner",
-            f"SELECT * FROM ai_core.{table_name} {order_clause} LIMIT {int(limit)} OFFSET {int(offset)}",
+            f"SELECT {projection} FROM ai_core.{table_name} {order_clause} LIMIT {int(limit)} OFFSET {int(offset)}",
         )
         return {
             "tier": "CLICKHOUSE_AI_CORE",

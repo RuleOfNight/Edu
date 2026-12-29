@@ -18,10 +18,14 @@ from starlette.concurrency import run_in_threadpool
 
 from assistant_core.dialect import detect
 from assistant_core.relations import ImportErrorDDL
-from backend.config import PERSONA_BY_USERNAME
+from backend.config import clickhouse_demo
+from backend.school_accounts import accounts
 
 _PREFIX = '/api/live-schema'
-_SAMPLE = Path(__file__).resolve().parents[1] / 'db' / 'postgres_oltp_schema.sql'
+_ROOT = Path(__file__).resolve().parents[1]
+_SAMPLE = _ROOT / 'db' / 'postgres_oltp_schema.sql'
+_SCHOOL_SAMPLE = _ROOT / 'clickhouse' / 'school_sample.sql'
+_CLICKHOUSE_ONLY = 'Bản demo chỉ hỗ trợ ClickHouse.'
 _MAX_DDL = 256 * 1024
 _TTL = 1800
 _COOKIE = 'live_schema_session'
@@ -141,8 +145,12 @@ async def _read(request, model):
 def _inspection(data):
     sql = data.sql.removeprefix('\ufeff')
     hint = data.dialect.strip().lower()
+    if clickhouse_demo():
+        if hint not in ('', 'auto', 'clickhouse'):
+            raise HTTPException(422, _CLICKHOUSE_ONLY)
+        hint = 'clickhouse'
     if not sql.strip():
-        sql = _SAMPLE.read_text(encoding='utf-8-sig')
+        sql = sample()['sql']
     try:
         detection = detect(sql, None if hint in ('', 'auto') else hint)
     except ImportErrorDDL as exc:
@@ -151,6 +159,8 @@ def _inspection(data):
         raise HTTPException(422, 'Không đọc được cấu trúc bảng. Kiểm tra DDL.') from None
     catalog = detection.catalog or {}
     tables = catalog.get('tables', [])
+    if clickhouse_demo() and any(t['foreign_keys'] or t['unique_keys'] for t in tables):
+        raise HTTPException(422, 'ClickHouse không hỗ trợ ràng buộc FOREIGN KEY hoặc UNIQUE.')
     return {
         'dialect': catalog.get('dialect'), 'candidates': detection.candidates,
         'needs_dialect': not catalog, 'reason': detection.reason, 'tables': tables,
@@ -166,7 +176,8 @@ def _sample_catalog():
 
 @router.get('/sample')
 def sample():
-    return {'sql': _SAMPLE.read_text(encoding='utf-8-sig'), 'dialect': 'postgres', 'filename': _SAMPLE.name}
+    path, dialect = (_SCHOOL_SAMPLE, 'clickhouse') if clickhouse_demo() else (_SAMPLE, 'postgres')
+    return {'sql': path.read_text(encoding='utf-8-sig'), 'dialect': dialect, 'filename': path.name}
 
 
 @router.post('/inspect')
@@ -178,12 +189,12 @@ class InvalidSchema(HTTPException):
     """An expired, replaced or unauthorized connection must never fall back to demo chat."""
 
 
-def _principal(request, username):
+def _principal(request, username, *, missing_status=403):
     if getattr(request.app.state, 'mcp_session', None) is not None:
         raise InvalidSchema(403, 'Phiên MCP ngoài không sử dụng được kết nối lược đồ này.')
-    persona = PERSONA_BY_USERNAME.get(username)
+    persona = accounts().get(username)
     if not persona or not persona.is_active:
-        raise InvalidSchema(403, 'Vai trò đã chọn không khả dụng.')
+        raise InvalidSchema(missing_status, 'Vai trò đã chọn không khả dụng.')
     # Only trusted server middleware may set this. A demo username or browser JWT is not a login.
     subject = getattr(request.state, 'mcp_schema_subject', None)
     if subject is not None and (not isinstance(subject, str) or not subject.strip() or len(subject) > 512):
@@ -217,11 +228,10 @@ def _operator(request, bound_origin=None):
 def default_persona(request, username):
     with _LOCK:
         current = _CONNECTIONS.get(request.cookies.get(_COOKIE))
-    if current and current['kind'] == 'live':
+    if current and (current['kind'] == 'live' or (clickhouse_demo() and (
+            current['kind'] != 'school' or current['catalog']['dialect'] != 'clickhouse'))):
         raise InvalidSchema(409, 'Cần gửi mã kết nối hiện tại hoặc ngắt kết nối trước.')
-    if username not in PERSONA_BY_USERNAME:
-        raise HTTPException(404, 'Không tìm thấy vai trò được chọn.')
-    persona, subject, _ = _principal(request, username)
+    persona, subject, _ = _principal(request, username, missing_status=404)
     if subject is not None:
         raise InvalidSchema(403, 'Cần chọn kết nối đã được cấp quyền.')
     return persona
@@ -272,19 +282,23 @@ def _connection_info(connection, reader):
 
 
 def _connect(request, data):
-    persona, subject, space = _principal(request, data.persona)
     # An empty upload must never select school data.
     if not data.sql.removeprefix('\ufeff').strip():
         raise HTTPException(422, 'Cần DDL chứa CREATE TABLE để bắt đầu chat.')
     inspection = _inspection(data)
     if inspection['needs_dialect']:
         raise HTTPException(422, inspection['reason'])
+    persona, subject, space = _principal(request, data.persona)
     catalog = {k: inspection[k] for k in ('dialect', 'tables')}
-    school = catalog == _sample_catalog()
+    # Parsing discards statements and default values. Only the shipped sample may opt into school data.
+    if clickhouse_demo():
+        school = data.sql.removeprefix('\ufeff').replace('\r\n', '\n').strip() == sample()['sql'].strip()
+    else:
+        school = catalog == _sample_catalog()
     if subject is not None and (school or 'MCP_SCHEMA_CONFIG' not in os.environ):
         raise InvalidSchema(403, 'Cần kết nối nguồn dữ liệu doanh nghiệp được cấp quyền.')
     catalog['candidates'] = inspection['candidates']
-    reader = None if school else _reader(catalog, persona, subject)
+    reader = None if school or clickhouse_demo() else _reader(catalog, persona, subject)
     connection = dict(schema_id=secrets.token_urlsafe(24), persona=persona.username, subject=subject, docs_space=space,
                       kind='school' if school else 'data' if reader else 'metadata', catalog=catalog,
                       binding_id=reader.binding_id if reader else None,
@@ -318,6 +332,14 @@ def _live_reader(source):
 def get_schema(request, schema_id, username):
     """Resolve the current grant at the beginning of a question and again before publication."""
     owner, connection, persona = _binding(request, schema_id, username)
+    if clickhouse_demo():
+        kind = connection['kind']
+        if kind == 'live':
+            allowed = connection['source'].dialect == 'clickhouse'
+        else:
+            allowed = kind in ('school', 'metadata') and connection['catalog']['dialect'] == 'clickhouse'
+        if not allowed:
+            raise InvalidSchema(409, 'Nguồn không còn được hỗ trợ. Hãy kết nối lại với ClickHouse.')
     reader = None
     if connection['kind'] == 'live':
         reader = _live_reader(connection['source'])
@@ -332,8 +354,10 @@ def get_schema(request, schema_id, username):
     return connection, persona, reader
 
 
-@router.get('/demo')
+@router.get('/demo', include_in_schema=not clickhouse_demo())
 def demo():
+    if clickhouse_demo():
+        raise HTTPException(404)
     from backend.mcp_middleware.schema_reader import demo_schema
     return demo_schema()
 
@@ -344,6 +368,8 @@ async def connect(request: Request):
 
 
 def _connect_database(request, data, origin):
+    if clickhouse_demo() and data.dialect != 'clickhouse':
+        raise HTTPException(422, _CLICKHOUSE_ONLY)
     from backend.mcp_middleware.live_connection import connect_source, demo_source
     persona, subject, space = _principal(request, data.persona)
     previous_owner = request.state.schema_owner
@@ -421,6 +447,6 @@ def connection_status(request: Request):
             current, _, reader = get_schema(request, connection['schema_id'], connection['persona'])
             return _connection_info(current, reader)
         except InvalidSchema:
-            if connection['kind'] == 'live':
+            if connection['kind'] == 'live' or clickhouse_demo():
                 raise
     return {'schema_id': None}

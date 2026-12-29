@@ -1,20 +1,22 @@
-"""One-time setup for the demo: sample data, then tables, views and accounts in ClickHouse.
+"""One-time setup for the demo: sample records in PostgreSQL, then everything the chat needs in ClickHouse.
 
-It needs the owner password, so it runs on its own and exits. The chat never gets that password.
-Never point it at a real company database. It replaces the tables it fills.
+Never point it at a real company database. The seed step drops and recreates its tables.
+For a real source use backend.load_school, which only reads it.
 """
+from backend import load_school
 from backend.analytics_engine import engine
-from backend.sync_worker import run_one_way_sync
+from backend.permission_source import source_database
 
 
 def main():
-    if engine.is_populated():
+    loaded = engine._get_client('owner').command(
+        'SELECT count() FROM system.databases WHERE name = {db:String}', parameters={'db': source_database()})
+    if int(loaded) and engine.is_populated():
         print('Đã có dữ liệu mẫu, bỏ qua bước nạp.')
         return
     from db.seed_postgres import main as seed
     seed()
-    run_one_way_sync(engine)
-    print('Đã nạp dữ liệu mẫu vào ClickHouse.')
+    load_school.main()
 
 
 if __name__ == '__main__':

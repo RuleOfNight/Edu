@@ -6,6 +6,7 @@ from urllib.parse import urljoin
 
 import httpx
 
+from backend.school_fixtures import fake_directory
 from backend.app import app
 
 
@@ -24,7 +25,8 @@ class LessonResources(HTMLParser):
 
 class LiveIntegrationTests(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test')
+        fake_directory(self)
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1')
         self.addAsyncCleanup(self.client.aclose)
 
     async def test_simulations_and_local_dependencies(self):
@@ -59,7 +61,7 @@ class LiveIntegrationTests(IsolatedAsyncioTestCase):
 
     async def test_schema_router_on_main_app_requires_same_origin(self):
         url = '/api/live-schema/sample'
-        sample = await self.client.get(url, headers={'origin': 'http://test'})
+        sample = await self.client.get(url, headers={'origin': 'http://127.0.0.1'})
         self.assertEqual(sample.status_code, 200)
         self.assertIn('CREATE TABLE', sample.json()['sql'].upper())
         self.assertEqual(sample.headers['cache-control'], 'no-store')

@@ -21,6 +21,7 @@
 !web/markdown.js
 !web/chat-page.js
 !clickhouse/init_clickhouse.sql
+!clickhouse/school_sample.sql
 !db/seed_postgres.py
 !db/postgres_oltp_schema.sql
 !examples/mcp_schema/**

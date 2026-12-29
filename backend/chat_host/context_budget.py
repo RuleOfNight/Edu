@@ -1,5 +1,7 @@
 """Bound model context without changing the authorized catalog or saved conversation."""
 import os
+from textwrap import shorten
+
 from backend.mcp_middleware.discovery import words
 from backend.mcp_middleware.registry import VIRTUAL_TABLES
 
@@ -26,48 +28,34 @@ def history_window(messages, question, budget=None):
     return [m for i in sorted(chosen) for m in pairs[i]]
 
 
-def catalog(names, budget=None, *, matches=None):
-    """Bound the entire block, including separators. Keep ranked fields before other keys."""
+def catalog(names, budget=None):
+    """Keep every authorized name in catalog order. Only summaries have a soft budget."""
     budget = int(os.getenv('CHAT_CATALOG_CHARS', '1200')) if budget is None else budget
-    if budget <= 0:
-        return ''
-    names = dict.fromkeys(name for name in names if name in VIRTUAL_TABLES)
-    if not names:
-        return 'No permitted tables.'[:budget]
-    if matches is not None:
-        names = [name for name in matches if name in names]
-        if not names:
-            return 'No schema match. List authorized sources with describe_data.'[:budget]
+    labels = {}
+    for name in names:
+        table = VIRTUAL_TABLES.get(name)
+        if table is not None:
+            labels[name] = table.get('summary') or table.get('description') or ''
+    if not labels:
+        return 'No permitted tables.'
 
-    lines, signatures = [], {}
-    for i, name in enumerate(names):
-        table = VIRTUAL_TABLES[name]
-        columns = table['columns']
-        label = table.get('summary') or table.get('description', '')
-        if matches is None:
-            keys = tuple(columns)
-            fields = '=' + signatures[keys] if keys in signatures else ','.join(keys)
-            line = f'{name} ({label}): {fields}'
-            if len(line) <= budget:
-                signatures.setdefault(keys, name)
-            else:
-                line = name
-        else:
-            # Reserve space for other facets even if the first table is extremely wide.
-            room = (budget + 1) // (len(names) - i) - 1
-            focus = [k for k in matches[name] if k in columns]
-            keys = [k for k in columns if k.endswith('_id')]
-            line = name
-            for key in dict.fromkeys([*(focus[:4] or list(columns)[:3]), *keys]):
-                addition = (': ' if line == name else ',') + key
-                if len(line) + len(addition) <= room:
-                    line += addition
-            if not focus and label and len(line) + len(label) + 3 <= room:
-                line += f' ({label})'
-        if len(line) <= budget:
-            lines.append(line)
-            budget -= len(line) + 1
-    return '\n'.join(lines) or 'Use describe_data.'[:budget]
+    def render(width=None):
+        lines = []
+        for name, label in labels.items():
+            if width is not None:
+                label = shorten(label, width=width, placeholder='…')
+            lines.append(f'{name} - {label}' if label else name)
+        return '\n'.join(lines)
+
+    full = render()
+    if len(full) <= budget:
+        return full
+
+    # Reserve all names first, then give each summary the same space regardless of position.
+    hint = '\nUse describe_data({}) for full table summaries.'
+    names_only = '\n'.join(labels)
+    width = (budget - len(names_only) - len(hint)) // len(labels) - len(' - ')
+    return (render(width) if width >= 16 else names_only) + hint
 
 
 def source_access(scope, names):

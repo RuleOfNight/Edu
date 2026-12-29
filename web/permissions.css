@@ -1,0 +1,179 @@
+/* The existing named pane container tracks the space left by the resizable log. */
+#db-table-list { display: contents; }
+#db-permission-link { color: var(--accent); background: var(--surface); border-color: var(--line); }
+#db-permission-link:hover { background: var(--tint); }
+@media (max-height: 800px) {
+  .cinema.debug .chatRail { overflow-y: auto; }
+}
+#tab-permissions {
+  overflow: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.perm-pane {
+  width: min(100%, 1220px);
+  margin-inline: auto;
+  padding: 16px 18px 24px;
+}
+.perm-toolbar, .perm-readonly, .perm-rls h3, .perm-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.perm-toolbar { flex-wrap: wrap; }
+.perm-toolbar h2 { font-size: 19px; letter-spacing: -.3px; }
+.perm-toolbar h3, .perm-rls h3 { font-size: 14px; }
+.perm-toolbar .btn:last-child { margin-left: auto; }
+.perm-readonly {
+  gap: 4px;
+  color: var(--teal);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--teal-bg);
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+.perm-readonly .icon { width: 15px; height: 15px; }
+#perm-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 10px; }
+.perm-account { color: var(--soft); display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.perm-account strong { color: var(--ink); }
+.perm-account > :last-child { color: var(--muted); }
+.perm-account code { color: var(--accent); }
+.perm-card, .perm-status {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.perm-status, #tab-permissions .perm-empty { padding: 18px 14px; color: var(--muted); }
+.perm-status.perm-error { color: var(--red); background: var(--red-bg); border-color: var(--red-border); }
+.perm-table-head { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.perm-table-head h3 { font-family: var(--font-mono); }
+.perm-total { color: var(--accent); background: var(--tint); border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 600; }
+.perm-table-head input { max-width: 100%; min-width: 0; width: 220px; margin-left: auto; }
+.perm-scroll { overflow: auto; max-height: clamp(195px, 36dvh, 480px); }
+.perm-scroll:focus-visible { outline-offset: -2px; }
+.perm-scroll table { width: 100%; border-spacing: 0; font-size: 12px; white-space: nowrap; text-align: left; }
+.perm-scroll :is(th, td) { background: var(--surface); padding: 8px 12px; vertical-align: middle; }
+.perm-scroll th { position: sticky; top: 0; z-index: 1; background: var(--raised); font-weight: 600; }
+.perm-scroll :is(th, td):first-child { position: sticky; left: 0; padding-inline: 9px; border-right: 1px solid var(--line); }
+.perm-scroll th:first-child { z-index: 2; }
+.perm-scroll td { border-bottom: 1px solid var(--line); color: var(--soft); }
+.perm-scroll tr:is(:hover, :focus-within) td { background: var(--tint); }
+.perm-scroll td strong { font-weight: 550; color: var(--ink); }
+#tab-permissions code, .perm-rls pre { font: 12px/1.55 var(--font-mono); }
+#tab-permissions :is(th, td, dt) code { display: block; color: var(--muted); font-size: 11px; }
+.perm-line {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  gap: 2px;
+  padding: 4px 2px;
+  min-height: 30px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.perm-line:hover { text-decoration: underline; }
+.perm-line .icon { width: 14px; height: 14px; }
+.perm-footer { padding: 8px 12px; font-size: 12px; color: var(--muted); }
+.perm-footer span:first-child { margin-right: auto; }
+.perm-footer .btn:last-child { margin-left: 0; }
+.perm-rls { padding: 14px; }
+.perm-rls h3 .icon { color: var(--accent); }
+.perm-rls ol { padding-left: 20px; color: var(--soft); margin: 8px 0 12px; }
+.perm-rls li + li { margin-top: 6px; }
+.perm-rls li::marker { color: var(--accent); font-weight: 600; }
+.perm-rls li strong { color: var(--ink); font-weight: 600; }
+.perm-probe { padding: 10px 12px; border-radius: 8px; background: var(--teal-bg); color: var(--teal); }
+.perm-probe div { margin-top: 2px; font-size: 12px; color: var(--soft); }
+.perm-rls h4 { margin: 14px 0 6px; font-size: 13px; }
+.perm-rls details { border-top: 1px solid var(--line); }
+.perm-rls summary { padding: 10px 0; cursor: pointer; color: var(--accent); }
+.perm-rls summary:hover { text-decoration: underline; }
+.perm-note { color: var(--muted); font-size: 12px; }
+.perm-rls pre { padding: 10px; margin: 6px 0 12px; background: var(--raised); white-space: pre-wrap; border-radius: 6px; }
+.perm-views summary { font-weight: 600; }
+.perm-mapping { margin-bottom: 10px; }
+#perm-detail {
+  margin: auto;
+  width: min(550px, 94vw);
+  max-height: 85dvh;
+  padding: 0 16px 10px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow-y: auto;
+}
+#perm-detail::backdrop { background: var(--shade); }
+#perm-detail header { position: sticky; top: 0; background: var(--surface); padding: 12px 0; }
+#perm-detail h3 { flex: 1; }
+#perm-detail dl { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); }
+#perm-detail :is(dt, dd) { padding: 8px 6px; border-top: 1px solid var(--line); }
+#perm-detail dt { font-weight: 600; }
+#perm-detail dd { font: 13px/1.6 var(--font-mono); align-content: center; white-space: pre-wrap; }
+@container pane (max-width: 550px) {
+  .perm-pane { padding: 10px 8px 18px; }
+  .perm-toolbar h2 { font-size: 16px; }
+  .perm-table-head input { width: 100%; }
+  .perm-rls, .perm-table-head { padding: 10px; }
+  .perm-scroll :is(th, td) { padding: 7px; }
+  .perm-scroll td:nth-child(2) strong, .perm-scroll td:nth-child(3) strong {
+    display: block;
+    white-space: normal;
+    min-width: 100px;
+    max-width: 148px;
+  }
+  .perm-scroll :is(th, td) code { white-space: normal; overflow-wrap: anywhere; max-width: 140px; }
+}
+
+/* The same account and source selection apply to both read-only panels. */
+#tab-database .db-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#db-source-link { color: var(--accent); border-color: var(--blue-border); gap: 6px; }
+.perm-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--raised);
+  width: fit-content;
+  max-width: 100%;
+  margin: 12px 0;
+}
+.perm-sections button {
+  display: flex;
+  flex: 1 0 auto;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: none;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+}
+.perm-sections .icon { width: 15px; height: 15px; }
+.perm-sections button:hover { color: var(--accent); }
+.perm-sections button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-sm); }
+.perm-catalog .perm-table-head h3 { font-family: inherit; }
+.perm-catalog .perm-note { padding: 10px 12px; }
+.perm-catalog details { border-top: 1px solid var(--line); }
+.perm-catalog summary { padding: 10px 12px; cursor: pointer; color: var(--accent); }
+.perm-catalog summary:hover, .perm-catalog details[open] summary { background: var(--tint); }
+.perm-catalog summary span { float: right; color: var(--soft); font-size: 12px; }
+.perm-catalog table { table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 12px; }
+.perm-catalog :is(td, th) { border-top: 1px solid var(--line); padding: 7px 12px; text-align: left; vertical-align: top; }
+.perm-catalog th { color: var(--soft); background: var(--raised); font-weight: 600; }
+.perm-catalog td { font-family: var(--font-mono); }
+.perm-catalog td:last-child { color: var(--teal); }
+@container pane (max-width: 350px) {
+  .perm-sections button { padding-inline: 6px; }
+  .perm-sections .icon { display: none; }
+}

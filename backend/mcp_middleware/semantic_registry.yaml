@@ -106,7 +106,7 @@ virtual_tables:
   subject_scores:
     context: school
     title: "Điểm môn học"
-    summary: "Per subject and person, period and year. Missing grades can have placeholder rows."
+    summary: "Điểm, mức đạt và nhận xét từng học sinh theo môn, học kỳ và lớp hành chính hoặc nhóm Moving. Có dòng khung chưa nhập điểm."
     clickhouse_view: "ai_mcp.v_subject_scores"
     domains: ["diem_mon_th", "diem_mon_thcs_thpt", "diem_hs_kqht"]
     term_scoped: true
@@ -158,7 +158,7 @@ virtual_tables:
   student_all_subjects:
     context: school
     title: "Bảng điểm các môn"
-    summary: "Transcript by person, subject and period, within authorized groups."
+    summary: "Bảng điểm đa môn theo học sinh và học kỳ. Mỗi dòng là một môn ở lớp hành chính hoặc nhóm Moving, kể cả khi chưa nhập điểm."
     clickhouse_view: "ai_mcp.v_student_all_subjects"
     domains: ["diem_hs_kqht"]
     term_scoped: true
@@ -168,7 +168,7 @@ virtual_tables:
   program_rubrics:
     context: school
     title: "Đánh giá năng lực theo hệ"
-    summary: "Program competency ratings."
+    summary: "Điểm kỹ năng, thái độ, mức năng lực và nhận xét của từng học sinh theo hệ đào tạo và học kỳ."
     clickhouse_view: "ai_mcp.v_program_rubrics"
     domains: ["rubric_he_daotao"]
     term_scoped: true
@@ -196,7 +196,7 @@ virtual_tables:
   score_progress:
     context: school
     title: "Tiến độ nhập điểm"
-    summary: "Entry progress and locks."
+    summary: "Số học sinh thiếu điểm, đánh giá hoặc nhận xét và trạng thái khóa sổ theo lớp hành chính, môn và học kỳ."
     clickhouse_view: "ai_mcp.v_score_progress"
     domains: ["tien_do_khoa_diem"]
     term_scoped: true
@@ -228,7 +228,7 @@ virtual_tables:
   weekly_remarks:
     context: school
     title: "Nhận xét tuần"
-    summary: "Weekly observations."
+    summary: "Nhận xét của giáo viên chủ nhiệm cho từng học sinh theo tuần trong năm học, kèm đánh dấu cần theo dõi."
     clickhouse_view: "ai_mcp.v_weekly_remarks"
     domains: ["nhanxet_tuan"]
     term_scoped: false
@@ -252,7 +252,7 @@ virtual_tables:
   homeroom_eval:
     context: school
     title: "Đánh giá của chủ nhiệm"
-    summary: "Period conduct and academic ratings."
+    summary: "Xếp loại học tập, rèn luyện và nhận xét của giáo viên chủ nhiệm cho từng học sinh cuối học kỳ."
     clickhouse_view: "ai_mcp.v_homeroom_eval"
     domains: ["nhanxet_gvcn_th", "nhanxet_gvcn_thcs_thpt"]
     term_scoped: true
@@ -277,9 +277,9 @@ virtual_tables:
   hierarchy_rollup:
     context: school
     title: "Điểm tổng hợp theo lớp"
-    summary: "Aggregates with sums and counts for weighted rollups."
+    summary: "Tổng điểm và số bài có điểm theo lớp, môn và học kỳ. Các nhóm Moving trong lớp gộp thành một dòng riêng. Số học sinh gồm cả em chưa có điểm."
     clickhouse_view: "ai_mcp.v_hierarchy_rollup"
-    domains: ["__any__"]
+    domains: ["diem_mon_th", "diem_mon_thcs_thpt", "diem_hs_kqht"]
     term_scoped: true
     description: "Bảng tổng hợp phân cấp đa trường & đa năm học (gồm cả lớp Hành chính + Moving), lưu sẵn Tử số (sum_*) & Mẫu số (cnt_*) để Roll-up & Drill-down cực nhanh (<50ms)."
     columns:
@@ -315,7 +315,7 @@ virtual_tables:
   org_hierarchy:
     context: school
     title: "Danh sách lớp và sĩ số"
-    summary: "Organization tree and headcount."
+    summary: "Mỗi dòng là một lớp hành chính theo năm học, kèm trường, bậc, hệ, khối và sĩ số đang học, kể cả học sinh chưa có điểm."
     clickhouse_view: "ai_mcp.v_org_hierarchy"
     domains: ["__any__"]
     term_scoped: false
