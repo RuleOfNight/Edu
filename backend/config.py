@@ -44,6 +44,12 @@ CLICKHOUSE_PORT: int = int(os.getenv("CLICKHOUSE_PORT", "8123"))
 CLICKHOUSE_OWNER_USER: str = os.getenv("CLICKHOUSE_OWNER_USER", "ai_owner")
 CLICKHOUSE_OWNER_PASSWORD: str = os.getenv("CLICKHOUSE_OWNER_PASSWORD", "")
 
+# Lists the views and writes the audit log. The chat needs no owner password when this is set.
+CLICKHOUSE_SERVICE_USER: str = "mcp_chat_service"
+CLICKHOUSE_SERVICE_PASSWORD: str = os.getenv("CLICKHOUSE_SERVICE_PASSWORD", "")
+# Derives the password of each per-person account. The setup step and the chat must share it.
+CLICKHOUSE_RLS_SECRET: str = os.getenv("CLICKHOUSE_RLS_SECRET", "") or CLICKHOUSE_OWNER_PASSWORD
+
 CLICKHOUSE_AUTH_READER_USER: str = os.getenv("CLICKHOUSE_AUTH_READER_USER", "mcp_auth_reader")
 CLICKHOUSE_AUTH_READER_PASSWORD: str = os.getenv("CLICKHOUSE_AUTH_READER_PASSWORD", "")
 

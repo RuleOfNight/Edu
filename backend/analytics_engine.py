@@ -22,6 +22,8 @@ from backend.config import (
     CLICKHOUSE_PORT,
     CLICKHOUSE_QUERY_RUNNER_PASSWORD,
     CLICKHOUSE_QUERY_RUNNER_USER,
+    CLICKHOUSE_SERVICE_PASSWORD,
+    CLICKHOUSE_SERVICE_USER,
 )
 
 
@@ -138,8 +140,12 @@ class ClickHouseAllInEngine:
         if role in cache:
             return cache[role]
 
+        if role == "service" and not CLICKHOUSE_SERVICE_PASSWORD:
+            role = "owner"
         if role == "owner":
             user, pw = CLICKHOUSE_OWNER_USER, CLICKHOUSE_OWNER_PASSWORD
+        elif role == "service":
+            user, pw = CLICKHOUSE_SERVICE_USER, CLICKHOUSE_SERVICE_PASSWORD
         elif role == "auth_reader":
             user, pw = CLICKHOUSE_AUTH_READER_USER, CLICKHOUSE_AUTH_READER_PASSWORD
         elif role == "query_runner":
@@ -167,18 +173,23 @@ class ClickHouseAllInEngine:
         with self._init_lock:
             if self._initialized:
                 return
-            ddl_text = _render_init_sql()
-            owner = self._get_client("owner")
-            self.server_version = str(owner.command("SELECT version()")).strip()
-            first_install = not owner.command("EXISTS TABLE ai_core.permission")
-            for stmt in _split_sql_statements(ddl_text):
-                owner.command(stmt)
-            rls.provision(owner)
-            if first_install:
-                rls.seed_demo(owner)
+            # Without the owner password this process only reads. backend.demo_setup installs instead.
+            if CLICKHOUSE_OWNER_PASSWORD or not CLICKHOUSE_SERVICE_PASSWORD:
+                self._install()
+            self.server_version = str(self._get_client("service").command("SELECT version()")).strip()
             from backend.mcp_middleware.registry import refresh_live_schema_from_clickhouse
             refresh_live_schema_from_clickhouse(self)
             self._initialized = True
+
+    def _install(self) -> None:
+        ddl_text = _render_init_sql()
+        owner = self._get_client("owner")
+        first_install = not owner.command("EXISTS TABLE ai_core.permission")
+        for stmt in _split_sql_statements(ddl_text):
+            owner.command(stmt)
+        rls.provision(owner)
+        if first_install:
+            rls.seed_demo(owner)
 
     def get_engine_info(self) -> dict[str, Any]:
         self.ensure_initialized()
@@ -282,7 +293,7 @@ class ClickHouseAllInEngine:
 
     def log_audit(self, entry: dict[str, Any]) -> None:
         self.ensure_initialized()
-        owner = self._get_client("owner")
+        service = self._get_client("service")
         cols = [
             "audit_id", "created_at", "school_ids", "school_year_id", "sso_subject",
             "username", "role_code", "db_principal", "tool_name", "status",
@@ -318,7 +329,7 @@ class ClickHouseAllInEngine:
             str(entry.get("scope_notice", "")),
             str(entry.get("error_message", "")),
         ]
-        owner.insert("ai_core.audit_logs", [row], column_names=cols)
+        service.insert("ai_core.audit_logs", [row], column_names=cols)
 
     def inspect_ai_core_table(self, table_name: str, limit: int = 80, offset: int = 0) -> dict[str, Any]:
         if table_name not in AI_CORE_TABLES:

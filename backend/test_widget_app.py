@@ -1,0 +1,142 @@
+"""The public chat app shows answers and nothing from the console behind it."""
+import os
+import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+from backend import feedback, schema_chat, widget_app
+from backend.chat_host import llm_agent
+
+URL = '/api/assistant/chat'
+ASK = dict(session_id='s1', message='Lớp nào thấp nhất?')
+RESULT = dict(answer='Lớp **10A2** thấp nhất.', session_id='s1', trace_id='tr_secret', llm_model='secret-model',
+              usage={}, choices=['Học kỳ 1?'], steps=[dict(tool_name='query_data', arguments=dict(sql='SELECT secret'))],
+              tables=[dict(columns=['classroom_id', 'classroom_name', 'dtb_ck', 'is_numeric', 'zz'], compiled_sql_clickhouse='secret',
+                           rows=[dict(classroom_id=5, classroom_name='10A2', dtb_ck=6.125, is_numeric=1, zz=None)])])
+
+
+class WidgetAppTests(TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.seen = []
+
+        async def answer(request, req, connection, persona, reader, model, school_chat, emit):
+            self.seen.append((persona.username, model, request.app, req.debug_inspector))
+            if req.message == 'lỗi':
+                raise RuntimeError('secret')
+            if emit:
+                await emit('wire_log', dict(summary='secret'))
+                await emit('thinking_step', dict(step_id='ingress', label='secret', status='running'))
+                await emit('thinking_step', dict(step_id='mcp_1', label='Tính điểm', status='running'))
+            llm_agent.save_chat_turn('s1', persona.username, req.message, RESULT['answer'], 'tr_secret',
+                                     dict(choices=RESULT['choices'], scope_fingerprint='f'), dict(scope_fingerprint='f'))
+            return dict(RESULT)
+
+        for change in (patch.object(llm_agent, 'CHAT_SQLITE_PATH', Path(folder.name) / 'chat.sqlite'),
+                       patch.object(feedback, 'PATH', Path(folder.name) / 'feedback.sqlite'),
+                       patch.object(schema_chat, '_answer', answer),
+                       patch.object(widget_app.console.engine, 'ensure_initialized'),
+                       patch.multiple(widget_app.console.documents, start=AsyncMock(), stop=AsyncMock()),
+                       patch.dict(os.environ, WIDGET_PERSONA='gv_thilan', WIDGET_API_KEY='')):
+            change.start()
+            self.addCleanup(change.stop)
+        llm_agent._init_chat_db()
+        widget_app._TABLES.clear()
+        self.web = TestClient(widget_app.app)
+
+    def test_answer_history_and_nothing_else(self):
+        text = self.web.post(URL, json=ASK).text
+        self.assertEqual([x[7:] for x in text.splitlines() if x.startswith('event: ')],
+                         ['start', 'status', 'delta', 'table', 'choices', 'done'])
+        self.assertIn('{"columns": ["Lớp", "ĐTB CK"], "rows": [["10A2", "6,12"]], "scores": [1]}', text)
+        plain = self.web.post(URL, json=dict(ASK, stream=False)).json()
+        self.assertEqual(plain['tables'][0]['rows'], [['10A2', '6,12']])
+        history = self.web.post(URL, json=dict(session_id='s1', history=True)).json()
+        self.assertEqual([(t['message'], t['answer'], len(t['tables']), t['choices']) for t in history['turns']],
+                         [(ASK['message'], RESULT['answer'], 1, ['Học kỳ 1?'])] * 2)
+        self.assertNotIn('secret', text + str(plain) + str(history))
+        self.assertEqual({s[0] for s in self.seen}, {'gv_thilan'})
+        self.assertTrue(all(s[2] is widget_app.console.app and s[3] is False for s in self.seen))
+
+    def test_browser_cannot_choose_who_it_is(self):
+        for extra in (dict(persona='gd_minhtri'), dict(llm_api_key='x'), dict(debug_inspector=True), dict(schema_id='x')):
+            self.assertEqual(self.web.post(URL, json=dict(ASK, **extra)).status_code, 422)
+        self.assertEqual(self.web.post(URL, json=ASK, headers={'Origin': 'https://other.example'}).status_code, 403)
+        self.web.post(URL, json=ASK)
+        with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
+            self.assertEqual(self.web.post(URL, json=dict(session_id='s1', history=True)).status_code, 403)
+
+    def test_page_files_are_served_and_packed(self):
+        html = self.web.get('/').text
+        packed = (widget_app.BASE_DIR / 'docker/Chat.Dockerfile.dockerignore').read_text().splitlines()
+        for name in re.findall(r'/static/([^"]+)', html):
+            self.assertEqual(self.web.get('/static/' + name).status_code, 200, name)
+            self.assertIn('!web/' + name, packed)
+
+    def test_reader_sees_and_deletes_only_their_own_chat(self):
+        person = self.web.get('/api/assistant/me').json()
+        self.assertEqual((person['context'], set(person)), ('gv_thilan', {'context', 'name', 'role'}))
+        self.web.post(URL, json=ASK)
+        with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
+            self.assertEqual(self.web.delete(URL + '/s1').status_code, 403)
+        self.assertEqual(self.web.delete(URL + '/s1', headers={'Origin': 'https://other.example'}).status_code, 403)
+        self.assertEqual(len(self.web.post(URL, json=dict(session_id='s1', history=True)).json()['turns']), 1)
+        self.assertEqual(self.web.delete(URL + '/s1').status_code, 200)
+        self.assertEqual(self.web.post(URL, json=dict(session_id='s1', history=True)).json()['turns'], [])
+        self.assertFalse(widget_app._TABLES)
+
+    def test_console_is_not_published(self):
+        for path in ('/api/bootstrap', '/api/persona/gd_minhtri/jwt', '/api/explorer/postgres/tables', '/api/packets',
+                     '/mcp', '/docs', '/openapi.json', '/static/main.js', '/static/index.html', '/static/..%2f.env', '/widget/v1/..%2f.env'):
+            self.assertEqual(self.web.get(path).status_code, 404, path)
+        for path in ('/', '/nhung-thu', '/healthz', '/widget/v1/chat.js', '/static/chat-page.js',
+                     '/static/fonts/be-vietnam-pro-latin-400-normal.woff2'):
+            self.assertEqual(self.web.get(path).status_code, 200, path)
+
+    def test_server_key_and_failures_stay_private(self):
+        with patch.dict(os.environ, WIDGET_API_KEY='sk-server-key'):
+            text = self.web.post(URL, json=ASK).text
+            self.assertEqual(self.seen[-1][1]['api_key'], 'sk-server-key')
+            self.assertNotIn('sk-server-key', text)
+        text = self.web.post(URL, json=dict(ASK, message='lỗi')).text
+        self.assertIn('event: error', text)
+        self.assertNotIn('secret', text)
+        self.assertEqual(self.web.post(URL, json=dict(ASK, message='lỗi', stream=False)).status_code, 502)
+
+    def test_next_question_is_theirs_and_optional(self):
+        url, body = '/api/assistant/next', dict(session_id='s1', picked=['a'])
+        self.web.post(URL, json=ASK)
+        self.assertEqual(self.web.post(url, json=body).json(), {'text': None})
+        with patch.dict(os.environ, WIDGET_API_KEY='sk-server-key'), \
+             patch.object(widget_app.next_prompt, 'guess', AsyncMock(return_value='lớp đó yếu môn nào')) as guess:
+            self.assertEqual(self.web.post(url, json=body).json(), {'text': 'lớp đó yếu môn nào'})
+            self.assertEqual(([m['content'] for m in guess.call_args[0][0]], guess.call_args[0][2]),
+                             ([ASK['message'], RESULT['answer']], ['a']))
+            self.assertEqual(self.web.post(url, json=body, headers={'Origin': 'https://other.example'}).status_code, 403)
+            with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
+                self.assertEqual(self.web.post(url, json=body).status_code, 403)
+            self.assertEqual(guess.call_count, 1)
+
+    def test_start_needs_an_active_role(self):
+        for role in ('', 'unknown', 'gv_bikhoa'):
+            with patch.dict(os.environ, WIDGET_PERSONA=role), self.assertRaises(RuntimeError), TestClient(widget_app.app):
+                pass
+        with TestClient(widget_app.app) as web:
+            self.assertEqual(web.get('/healthz').status_code, 200)
+
+    def test_chat_without_owner_password_installs_nothing(self):
+        from unittest.mock import MagicMock
+        from backend import analytics_engine as ch
+        for owner, installs in (('', 0), ('owner', 1)):
+            chat, used = ch.ClickHouseAllInEngine(), []
+            chat._get_client = lambda role: used.append(role) or MagicMock()
+            with patch.object(ch, 'CLICKHOUSE_OWNER_PASSWORD', owner), patch.object(ch, 'CLICKHOUSE_SERVICE_PASSWORD', 'x'), \
+                 patch.object(chat, '_install') as install, \
+                 patch('backend.mcp_middleware.registry.refresh_live_schema_from_clickhouse'):
+                chat.ensure_initialized()
+            self.assertEqual((install.call_count, used), (installs, ['service']))

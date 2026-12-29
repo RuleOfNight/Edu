@@ -6,7 +6,7 @@ import hmac
 import json
 from pathlib import Path
 
-from backend.config import DEMO_PERSONAS, CLICKHOUSE_OWNER_PASSWORD
+from backend.config import CLICKHOUSE_RLS_SECRET, CLICKHOUSE_SERVICE_PASSWORD, CLICKHOUSE_SERVICE_USER, DEMO_PERSONAS
 
 
 def principal(subject, year, pairs):
@@ -16,10 +16,19 @@ def principal(subject, year, pairs):
 
 
 def password(user):
-    return hmac.new(CLICKHOUSE_OWNER_PASSWORD.encode(), b"clickhouse-rls:" + user.encode(), "sha256").hexdigest()
+    return hmac.new(CLICKHOUSE_RLS_SECRET.encode(), b"clickhouse-rls:" + user.encode(), "sha256").hexdigest()
 
 
 def provision(owner):
+    if CLICKHOUSE_SERVICE_PASSWORD:
+        digest = hashlib.sha256(CLICKHOUSE_SERVICE_PASSWORD.encode()).hexdigest()
+        user = CLICKHOUSE_SERVICE_USER
+        owner.command(f"CREATE USER OR REPLACE {user} IDENTIFIED WITH sha256_hash BY '{digest}'")
+        # Definitions of the views and who may read them, but no rows from any of them.
+        owner.command(f"GRANT SHOW TABLES, SHOW COLUMNS ON ai_mcp.* TO {user}")
+        owner.command(f"GRANT SHOW ACCESS ON *.* TO {user}")
+        owner.command(f"GRANT SELECT ON system.grants TO {user}")
+        owner.command(f"GRANT INSERT ON ai_core.audit_logs TO {user}")
     for persona in DEMO_PERSONAS:
         if not persona.is_active:
             continue

@@ -1,0 +1,321 @@
+"use strict";
+/* The full-page chat on its own port. It has the look of the console without the technical tools. */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const API = "/api/assistant/chat";
+  const SAMPLES = [
+    "Có bao nhiêu học sinh?",
+    "Lớp nào có điểm cuối kỳ thấp nhất?",
+    "Thời hạn nộp đơn phúc khảo?",
+    "Điểm trung bình cuối kỳ của từng lớp?",
+    "Môn nào có nhiều điểm cuối kỳ dưới 5 nhất?",
+  ];
+  let user, session, turns = [], running = null, pinned = true, suggestion = "", filled = "", guessing = null;
+  const log = $("chat-messages");
+  const input = $("chat-input");
+  const shell = window.createShell({ onNew: start, onOpen: open, onDebug() {}, chatUrl: API + "/" });
+  const { el, icon } = shell;
+
+  function updateView() {
+    const empty = !log.querySelector(".exchange");
+    $("chat-editor").classList.toggle("welcome", empty);
+    if (empty) {
+      pinned = true;
+      $("to-bottom").hidden = true;
+    }
+    shell.setCalm(!empty);
+  }
+  function updateComposer() {
+    const busy = !!running;
+    // The AI guesses the next message. The samples stand in before the first answer and when there is no AI.
+    const next = turns.at(-1)?.next;
+    suggestion = busy ? "" : next ?? (guessing === turns.at(-1) && guessing ? ""
+      : SAMPLES.find((text) => !turns.some((turn) => turn.question === text)) || "");
+    input.disabled = !user;
+    input.placeholder = busy ? "Đang trả lời…" : suggestion || (turns.length ? "Hỏi tiếp…" : "Nhập câu hỏi của bạn…");
+    $("btn-send").hidden = busy;
+    $("btn-stop").hidden = !busy;
+    $("btn-send").disabled = !user || !input.value.trim();
+    $("btn-fill").hidden = !suggestion || !!input.value;
+    $("btn-samples").disabled = busy;
+  }
+  function welcome() {
+    const box = el("div", "intro");
+    const title = el("h1");
+    title.append(el("span", "introTitle", "Học vụ"), el("span", "introAsk", "Bạn muốn biết gì?"));
+    box.append(title, el("p", "introText", user ? `${user.name}, ${user.role}` : ""));
+    log.replaceChildren(box);
+  }
+
+  // Leaving an answer unfinished drops it.
+  function cancel() {
+    running?.abort();
+    running = null;
+    shell.setBusy(false);
+  }
+  function start() {
+    cancel();
+    session = "web_" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+    turns = [];
+    input.value = "";
+    welcome();
+    shell.setActive("");
+    updateView();
+    updateComposer();
+    if (user) input.focus({ preventScroll: true });
+  }
+  function open(thread) {
+    start();
+    session = thread.id;
+    turns = thread.turns.slice();
+    for (const turn of turns) {
+      const view = exchange(turn.question);
+      view.answer(turn.answer);
+      turn.tables.forEach(view.table);
+      view.finish(turn === turns.at(-1) ? turn.choices : []);
+    }
+    shell.setActive(thread.id);
+    updateView();
+    updateComposer();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function resultTable({ columns, rows, scores = [] }, alone) {
+    const numeric = columns.map((_, i) => rows.some((row) => /\d/.test(row[i])) && rows.every((row) => /^(—|-?\d+(,\d+)?%?)$/.test(row[i])));
+    return window.createChatTable({
+      title: "Kết quả truy vấn", engine: "", open: alone, count: rows.length,
+      columns: columns.map((name, i) => ({ name, numeric: numeric[i] })),
+      rows: rows.map((row) => row.map((text, i) => {
+        const score = Number(text.replace(",", "."));
+        return scores.includes(i) && numeric[i] && score >= 0 && score <= 10
+          ? { text, percent: score * 10, low: score < 5 } : { text };
+      })),
+    }, shell);
+  }
+
+  function exchange(question) {
+    log.querySelector(".intro")?.remove();
+    log.querySelectorAll(".answer-choices").forEach((box) => box.remove());
+    const row = el("div", "exchange");
+    const reply = el("div", "reply");
+    const wait = el("div", "thinkLine", "Đang xem câu hỏi");
+    wait.setAttribute("role", "status");
+    const text = el("div", "answerText msg-answer");
+    const tables = el("div", "msg-table-slot");
+    reply.append(el("strong", "", "LMS AI"), wait, text, tables);
+    row.append(el("div", "question", question), reply);
+    log.append(row);
+    updateView();
+    let source = "";
+    return {
+      row,
+      status(label) { if (label) wait.textContent = label; },
+      answer(more) {
+        source += more;
+        text.innerHTML = window.markdown.formatSimpleMarkdown(source);
+        wait.hidden = !!source;
+      },
+      table(data) {
+        tables.append(resultTable(data, !tables.children.length));
+      },
+      finish(choices) {
+        wait.remove();
+        if (choices.length) {
+          const box = el("div", "answer-choices");
+          for (const choice of choices) {
+            const button = el("button", "q-chip", choice);
+            button.addEventListener("click", () => ask(choice, true));
+            box.append(button);
+          }
+          reply.append(box);
+        }
+        // Browsers offer the clipboard on secure pages only.
+        if (!source || !navigator.clipboard) return;
+        const copy = el("button");
+        const label = (name, words) => copy.replaceChildren(icon(name), words);
+        label("copy", "Sao chép");
+        copy.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(source.replaceAll("**", ""));
+            label("check", "Đã sao chép");
+          } catch { label("copy", "Không sao chép được"); }
+          setTimeout(() => label("copy", "Sao chép"), 1500);
+        });
+        const actions = el("div", "answerActions");
+        actions.append(copy);
+        reply.append(actions);
+      },
+      fail(message) {
+        wait.remove();
+        text.textContent = message;
+        text.setAttribute("role", "alert");
+        reply.classList.add("failed");
+      },
+    };
+  }
+
+  function follow(row) {
+    if (!pinned) return;
+    // A long answer is read from its first line, so never scroll past that.
+    const top = row.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 12;
+    log.scrollTop = Math.min(log.scrollHeight, top);
+  }
+
+  async function* events(response) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += value;
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const [kind, data] = buffer.slice(0, end).split("\n");
+        buffer = buffer.slice(end + 2);
+        yield [kind.slice(7), JSON.parse(data.slice(6))];
+      }
+    }
+  }
+
+  // Runs after the answer is on screen, so nobody waits for it.
+  async function guess(id, turn) {
+    guessing = turn;
+    updateComposer();
+    try {
+      const response = await fetch("/api/assistant/next", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: id, picked: turns.filter((t) => t.picked).map((t) => t.question).slice(-40) }),
+      });
+      turn.next = response.ok ? (await response.json()).text : "";
+    } catch { turn.next = ""; }
+    if (guessing === turn) guessing = null;
+    const thread = shell.find(id);
+    if (thread) shell.save(thread);
+    updateComposer();
+  }
+
+  async function ask(question, picked = question === filled) {
+    question = question.trim();
+    if (running || !user || !question) return;
+    const controller = running = new AbortController();
+    const id = session;
+    const turn = { question, picked, answer: "", tables: [], choices: [] };
+    filled = "";
+    // A question that failed is not part of the chat.
+    log.querySelectorAll(".exchange:has(.failed)").forEach((row) => row.remove());
+    pinned = true;
+    input.value = "";
+    shell.setBusy(true);
+    updateComposer();
+    const view = exchange(question);
+    follow(view.row);
+    let problem = "Chưa kết nối được với máy chủ. Bạn thử gửi lại nhé.";
+    let finished = false;
+    try {
+      const response = await fetch(API, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: id, message: question, stream: true }),
+      });
+      if ([401, 403].includes(response.status)) problem = "Bạn cần đăng nhập lại hoặc kiểm tra quyền.";
+      if (!response.ok) throw new Error();
+      for await (const [kind, data] of events(response)) {
+        if (controller.signal.aborted) return;
+        if (kind === "status") view.status(data.text);
+        else if (kind === "delta") view.answer(data.text), turn.answer += data.text;
+        else if (kind === "table") view.table(data), turn.tables.push(data);
+        else if (kind === "choices") turn.choices = data.items;
+        else if (kind === "error") { problem = data.message; break; }
+        else if (kind === "done") { finished = true; break; }
+        follow(view.row);
+      }
+      if (!finished) throw new Error();
+      view.finish(turn.choices);
+      turns.push(turn);
+      shell.save({
+        id, owner: "chat:" + user.context, updated: Date.now(), turns: turns.slice(),
+        title: shell.find(id)?.title || question.replace(/\s+/g, " ").slice(0, 120),
+      });
+      shell.setActive(id);
+      guess(id, turn);
+    } catch {
+      if (controller.signal.aborted) return;
+      view.fail(problem);
+      input.value ||= question;
+    } finally {
+      controller.abort();
+      if (running === controller) {
+        cancel();
+        updateComposer();
+        follow(view.row);
+        input.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  // Stopping gives the question back, so it can be changed and sent again.
+  $("btn-stop").addEventListener("click", () => {
+    if (!running) return;
+    const row = log.querySelector(".exchange:last-child");
+    input.value ||= row.querySelector(".question").textContent;
+    cancel();
+    row.remove();
+    if (!turns.length) welcome();
+    updateView();
+    updateComposer();
+    input.focus();
+  });
+  function fill(text) {
+    $("samples-dialog").close();
+    input.value = filled = text;
+    input.focus();
+    updateComposer();
+  }
+  function samples(list) {
+    return list.map((text) => {
+      const button = el("button", "", text);
+      button.addEventListener("click", () => fill(text));
+      return button;
+    });
+  }
+  $("quick-prompts").append(...samples(SAMPLES.slice(0, 3)));
+  $("samples-list").append(...samples(SAMPLES));
+  $("btn-samples").addEventListener("click", () => $("samples-dialog").showModal());
+  $("btn-fill").addEventListener("click", () => fill(suggestion));
+  $("chat-form").addEventListener("submit", (event) => { event.preventDefault(); ask(input.value); });
+  input.addEventListener("input", updateComposer);
+  input.addEventListener("keydown", (event) => {
+    // Vietnamese input methods use Enter to finish a word.
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      ask(input.value);
+    } else if (event.key === "Tab" && !event.shiftKey && !input.value && suggestion) {
+      event.preventDefault();
+      fill(suggestion);
+    }
+  });
+  log.addEventListener("scroll", () => {
+    pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    $("to-bottom").hidden = pinned;
+  });
+  $("to-bottom").addEventListener("click", () => { log.scrollTop = log.scrollHeight; });
+
+  start();
+  fetch("/api/assistant/me").then((response) => {
+    if (!response.ok) throw new Error();
+    return response.json();
+  }).then(async (person) => {
+    user = person;
+    $("profile-name").textContent = person.name;
+    $("profile-role").textContent = $("profile-role").title = person.role;
+    $("profile-avatar").textContent = person.name.split(/\s+/).slice(-2).map((word) => word[0]).join("").toUpperCase();
+    start();
+    const last = await shell.setOwner("chat:" + person.context);
+    if (last && !running && !turns.length) open(last);
+  }).catch(() => {
+    $("profile-name").textContent = "Chưa kết nối được";
+    shell.warn("Chưa mở được trợ lý. Bạn thử tải lại trang nhé.");
+  });
+})();

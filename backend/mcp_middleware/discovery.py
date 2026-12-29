@@ -52,11 +52,11 @@ def discover(engine):
     from backend.config import DEMO_PERSONAS
     from backend.rls import principal
     from .registry import FORBIDDEN_HIDDEN_COLUMNS
-    owner = engine._get_client('owner')
+    service = engine._get_client('service')
     persona = next(p for p in DEMO_PERSONAS if p.is_active and p.memberships)
     reader = engine._get_client(principal(persona.sso_subject, persona.school_year_id, persona.memberships))
     found = {}
-    for view, params, comment, ddl in owner.query(METADATA).result_rows:
+    for view, params, comment, ddl in service.query(METADATA).result_rows:
         meta = contract(view, params, comment, ddl)
         if not meta:
             continue

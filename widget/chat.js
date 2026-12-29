@@ -6,7 +6,7 @@
   const origin = params.get('origin')
   const input = $('input')
   const main = document.querySelector('main')
-  let pending, reply, question, context, initialized = false
+  let pending, reply, context, initialized = false
   function post(data) {
     const value = {channel:'assistant:1',...data}
     if (!native) {
@@ -24,17 +24,132 @@
     owner.append(el)
     return el
   }
-  const bubble = (msg, user = false) => node('div',msg,'msg'+(user?' user':''),$('log'))
-  function table(owner, result) {
-    const scroll = node('div','','scroll',owner)
+  function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.append(document.createElementNS('http://www.w3.org/2000/svg','use'))
+    svg.firstChild.setAttribute('href','#i-' + name)
+    return svg
+  }
+  function intro(show) {
+    $('intro').hidden = !show
+  }
+  const bubble = msg => node('div',msg,'msg user',$('log'))
+  // Answers become text nodes only, never HTML. Links are left as plain text.
+  function inline(owner, text) {
+    let end = 0
+    for (const m of text.matchAll(/\*\*(.+?)\*\*|`([^`]+)`|(?<![*\w])\*([^*\s][^*]*)\*(?![*\w])/g)) {
+      owner.append(text.slice(end,m.index))
+      node(m[1] ? 'strong' : m[2] ? 'code' : 'em',m[1] || m[2] || m[3],'',owner)
+      end = m.index + m[0].length
+    }
+    owner.append(text.slice(end))
+  }
+  const cells = line => line.trim().replace(/^\||\|$/g,'').split('|').map(x => x.trim())
+  function markdown(owner, source) {
+    owner.replaceChildren()
+    const lines = source.replace(/\r\n/g,'\n').split('\n')
+    let list, para
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim()
+      const item = line.match(/^(?:[-•*]|(\d+)[.)])\s+(.+)$/)
+      const heading = line.match(/^#{1,6}\s+(.+)$/)
+      if (line.includes('|') && /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test((lines[i+1] || '').trim())) {
+        const columns = cells(line), rows = []
+        for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(cells(lines[i]))
+        i--
+        table(owner,{columns,rows})
+        list = para = null
+      } else if (item) {
+        const tag = item[1] ? 'ol' : 'ul'
+        if (list?.localName !== tag) {
+          list = node(tag,'','',owner)
+          if (item[1]) list.start = Number(item[1])
+        }
+        inline(node('li','','',list),item[2])
+        para = null
+      } else if (heading) {
+        inline(node('h3','','',owner),heading[1])
+        list = para = null
+      } else if (!line || /^[-*_]{3,}$/.test(line)) {
+        para = null
+        if (line) list = null
+      } else {
+        if (para) node('br','','',para)
+        else para = node('p','','',owner)
+        inline(para,line)
+        list = null
+      }
+    }
+  }
+  function answer(text) {
+    const el = node('div','','msg',$('log'))
+    el.source = text || ''
+    el.body = node('div','','text',el)
+    if (text) markdown(el.body,text)
+    else el.wait = node('div','Đang xử lý…','wait',el)
+    return el
+  }
+  function suggestion(text, owner) {
+    const button = node('button',text,'',owner)
+    button.append(icon('right'))
+    button.onclick = () => submit(text)
+  }
+  function options(owner, items) {
+    if (!items?.length) return
+    const box = node('div','','options',owner)
+    for (const text of items.slice(0,5)) suggestion(text,box)
+  }
+  // Clipboard access needs a secure page and the host's permission. Without it there is no button.
+  function tools(el) {
+    if (native || !el.source || !navigator.clipboard || el.querySelector('.options')) return
+    const copy = node('button','','',node('div','','tools',el))
+    const show = (name, label) => {
+      copy.replaceChildren(icon(name))
+      copy.title = label
+      copy.setAttribute('aria-label',label)
+    }
+    show('copy','Sao chép')
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(el.source); show('check','Đã sao chép') }
+      catch { copy.title = 'Không sao chép được' }
+      setTimeout(() => show('copy','Sao chép'),1500)
+    }
+  }
+  function table(owner, result, title) {
+    const {columns, rows} = result
+    const sheet = node('div','','sheet',owner)
+    if (title) {
+      const head = node('div','','caption',sheet)
+      head.append(icon('table'),title)
+      if (rows.length > 1) node('span',`${rows.length} dòng`,'',head)
+    }
+    const scroll = node('div','','scroll',sheet)
     scroll.tabIndex = 0
     const grid = node('table','','',scroll)
     const head = node('tr','','',node('thead','','',grid))
-    for (const label of result.columns) node('th',label,'',head)
+    const numeric = columns.map((_, i) => rows.some(r => r[i] != null && r[i] !== '') &&
+      rows.every(r => r[i] == null || /^(|—|-?[\d.,\s]+%?)$/.test(String(r[i]))))
+    const numbered = title && rows.length > 1
+    if (numbered) node('th','STT','order',head)
+    columns.forEach((label, i) => node('th',label,numeric[i] ? 'num' : '',head))
     const tbody = node('tbody','','',grid)
-    for (const row of result.rows) {
+    rows.forEach((row, at) => {
       const tr = node('tr','','',tbody)
-      for (const value of row) node('td',String(value ?? ''),'',tr)
+      if (numbered) node('td',String(at + 1),'order',tr)
+      row.forEach((value, i) => {
+        const text = String(value ?? '')
+        const cell = node('td',text,numeric[i] ? 'num' : '',tr)
+        if (text.length > 40) cell.title = text
+      })
+    })
+    // Two extra rows are not worth a button.
+    if (rows.length > 10) {
+      sheet.classList.add('short')
+      const more = node('button',`Xem cả ${rows.length} dòng`,'more',sheet)
+      more.onclick = () => {
+        const short = sheet.classList.toggle('short')
+        more.textContent = short ? `Xem cả ${rows.length} dòng` : 'Thu gọn'
+      }
     }
   }
   function scrollDown() { main.scrollTop = main.scrollHeight }
@@ -43,9 +158,9 @@
     $('send').disabled = !input.value.trim() || !!pending
     $('send').hidden = pending?.type === 'send'
     $('stop').hidden = !$('send').hidden
-    $('status').textContent = pending ? 'Đang xử lý…' : 'Sẵn sàng'
+    $('new').hidden = native || !initialized || !$('log').childElementCount
     input.style.height = 'auto'
-    input.style.height = Math.min(110,input.scrollHeight) + 'px'
+    input.style.height = Math.min(168,input.scrollHeight) + 'px'
   }
   function request(type,message) {
     if (pending) return
@@ -55,30 +170,35 @@
   }
   function submit(text) {
     if (pending || !text.trim()) return
-    question = text.trim()
-    $('intro').hidden = true
-    bubble(question,true)
-    reply = bubble('Đang xử lý…')
+    text = text.trim()
+    intro(false)
+    document.querySelectorAll('.options').forEach(el => el.remove())
+    bubble(text)
+    reply = answer()
     input.value = ''
-    request('send',question)
+    request('send',text)
     scrollDown()
   }
   function finish(error) {
     const old = pending
     pending = null
     controls()
+    document.body.classList.remove('loading')
     if (error) {
-      const el = reply || bubble('')
-      el.classList.add('error')
-      if (!el.dataset.started) el.textContent = ''
-      node('div',error,'',el)
+      const el = reply || node('div','','msg',$('log'))
+      el.wait?.remove()
+      node('div',error,'error',el)
       const again = node('button','Thử lại','retry',el)
+      again.prepend(icon('retry'))
       again.onclick = () => {
         if (pending) return
         el.remove()
         if (old.type === 'history') request('history')
-        else { reply = bubble('Đang xử lý…'); request('send',old.message) }
+        else { reply = answer(); request('send',old.message) }
       }
+    } else if (reply) {
+      reply.wait?.remove()
+      tools(reply)
     }
     reply = null
     scrollDown()
@@ -88,10 +208,13 @@
     if (data.type === 'focus') { input.focus(); controls(); scrollDown(); return }
     if (data.type === 'init' && !initialized) {
       initialized = true
-      if (data.title) $('title').textContent = data.title
+      if (data.title) document.title = $('title').textContent = data.title
+      document.documentElement.classList.toggle('page',!!data.page)
+      $('close').hidden = !!data.page
+      $('resize').hidden = native || !!data.page
       if (/^#[a-f0-9]{6}$/i.test(data.color)) document.documentElement.style.setProperty('--accent',data.color)
       for (const text of (data.suggestions || []).slice(0,5)) {
-        node('button',text,'',$('choices')).onclick = () => submit(text)
+        suggestion(text,$('choices'))
       }
       request('history')
       return
@@ -102,41 +225,48 @@
       if (context && context !== payload.context) {
         $('log').replaceChildren()
         if (pending.type === 'send') {
-          bubble(pending.message,true)
-          reply = bubble('Đang xử lý…')
+          bubble(pending.message)
+          reply = answer()
         }
       }
       context = payload.context
     }
     if (data.type === 'history') {
       for (const turn of payload.turns) {
-        bubble(turn.message,true)
-        const el = bubble(turn.answer)
-        if (turn.table) table(el,turn.table)
+        bubble(turn.message)
+        const el = answer(turn.answer)
+        for (const item of turn.tables || (turn.table ? [turn.table] : [])) table(el,item,'Kết quả truy vấn')
+        tools(el)
+        if (turn === payload.turns.at(-1)) options(el,turn.choices)
       }
-      $('intro').hidden = !!payload.turns.length
+      intro(!payload.turns.length)
       finish()
       if (matchMedia('(pointer:fine)').matches) input.focus()
     } else if (data.type === 'error') {
       if (payload.denied) {
         $('log').replaceChildren()
         reply = null
-        question = null
         pending = null
         initialized = false
         controls()
-        $('status').textContent = 'Chưa xác nhận quyền'
-        bubble(payload.message)
+        intro(false)
+        document.body.classList.remove('loading')
+        node('div',payload.message,'msg error',$('log'))
         return
       }
       finish(payload.message || 'Không thể hoàn tất.')
     } else if (data.type === 'delta') {
-      if (!reply.dataset.started) reply.textContent = ''
-      reply.dataset.started = '1'
-      reply.append(document.createTextNode(payload.text))
+      reply.wait?.remove()
+      reply.source += payload.text
+      markdown(reply.body,reply.source)
+      scrollDown()
+    } else if (data.type === 'status') {
+      if (!reply.source && payload.text) reply.wait.textContent = payload.text
+    } else if (data.type === 'choices') {
+      options(reply,payload.items)
       scrollDown()
     } else if (data.type === 'table') {
-      table(reply,payload)
+      table(reply,payload,'Kết quả truy vấn')
       scrollDown()
     } else if (data.type === 'done') finish()
   }
@@ -146,9 +276,28 @@
   })
   const close = () => post({type:'close'})
   $('close').onclick = close
+  let large = false
+  $('resize').onclick = () => {
+    large = !large
+    const label = large ? 'Thu nhỏ' : 'Mở rộng'
+    $('resize').replaceChildren(icon(large ? 'small' : 'large'))
+    $('resize').title = label
+    $('resize').setAttribute('aria-label',label)
+    post({type:'resize',large})
+  }
+  $('new').onclick = () => {
+    if (pending) post({type:'cancel',request_id:pending.request_id})
+    post({type:'reset'})
+    pending = reply = context = null
+    $('log').replaceChildren()
+    intro(true)
+    document.body.classList.remove('loading')
+    controls()
+    input.focus()
+  }
   $('stop').onclick = () => {
     post({type:'cancel',request_id:pending.request_id})
-    finish('Đã dừng nhận câu trả lời.')
+    finish('Đã dừng.')
   }
   document.querySelector('form').onsubmit = e => { e.preventDefault(); submit(input.value) }
   input.oninput = controls

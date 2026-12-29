@@ -1,0 +1,244 @@
+"""The clean chat on its own port. This is the app to put on a server, not backend.app.
+
+backend.app is a demo console: anyone who can open it can pick a role, mint a token and read raw tables.
+This app reuses its chat but publishes only the page, the widget files, one chat route and a health check.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+from contextlib import asynccontextmanager
+from typing import Annotated
+
+from cachetools import TTLCache
+from fastapi import Depends, FastAPI, HTTPException, Path, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+
+from backend import app as console, live_schema, schema_chat
+from backend.chat_host import next_prompt
+from backend.chat_host.llm_agent import clear_session, load_session_state
+from backend.config import BASE_DIR, PERSONA_BY_USERNAME
+from sdk.assistant_lite import Chat, History, _load_widget
+
+ASSETS = _load_widget(BASE_DIR / 'widget')
+PAGES = BASE_DIR / 'web'
+LABELS = json.loads((PAGES / 'column-labels.js').read_text(encoding='utf-8').split('=', 1)[1].strip().rstrip(';'))
+# A name next to its ID says enough. Flags such as is_missing_ck are for the model.
+NAMED = ('classroom', 'subject', 'school', 'student', 'program')
+# Averages and exam marks out of ten. The full page draws a bar next to them.
+SCORES = {'tx_avg', 'gk', 'ck', 'term_avg', 'dtb_gk', 'dtb_ck', 'avg_ck', 'ck_min', 'min_ck', 'ck_max'}
+# The page shares its look with the console, but only these files are published.
+STATIC = {name: PAGES / name for name in (
+    'fonts.css', 'styles.css', 'chat.css', 'theme.css', 'scene.css', 'shell.css',
+    'scene.js', 'shell.js', 'chat-table.js', 'markdown.js', 'chat-page.js')}
+STATIC |= {f'fonts/{path.name}': path for path in (PAGES / 'fonts').glob('*.woff2')}
+HEADERS = {'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'}
+FAILED = 'Chưa trả lời được câu này. Bạn thử lại nhé.'
+BLOCKED = 'Tài khoản này chưa được cấp quyền xem dữ liệu.'
+# Saved chats keep no table rows, so recent ones stay here for a page reload.
+_TABLES: TTLCache = TTLCache(maxsize=1000, ttl=4 * 3600)
+
+
+def current_user(request: Request) -> str:
+    """Who is asking. Replace this with the login of the real site, never with a value from the browser."""
+    return os.environ['WIDGET_PERSONA']
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    user = PERSONA_BY_USERNAME.get(os.getenv('WIDGET_PERSONA', ''))
+    if not user or not user.is_active:
+        raise RuntimeError('Đặt WIDGET_PERSONA trong .env thành một vai trò đang hoạt động, ví dụ gv_thilan.')
+    await run_in_threadpool(console.engine.ensure_initialized)
+    await console.documents.start()
+    try:
+        yield
+    finally:
+        await console.documents.stop()
+
+
+app = FastAPI(title='Trợ lý học vụ', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(_request, _error):
+    return JSONResponse({'detail': 'Yêu cầu không hợp lệ.'}, 422)
+
+
+def _table(table):
+    rows = table['rows']
+    names = list(table.get('columns') or rows[0])
+    labels = table.get('column_labels') or {}
+    hidden = {f'{n}_id' for n in NAMED if f'{n}_name' in names}
+    hidden |= {c for c in names if c.startswith(('is_', 'has_')) and c not in labels}
+    hidden |= {c for c in names if all(r.get(c) in (None, '') for r in rows)}
+    names = [c for c in names if c not in hidden] or names
+
+    # The same number of decimals down a column, two at most.
+    digits = {c: max([len(f'{r[c]:.2f}'.rstrip('0').split('.')[1]) for r in rows if isinstance(r.get(c), float)] or [0])
+              for c in names}
+
+    def text(column, value):
+        if value is None or value == '':
+            return '—'
+        if isinstance(value, bool):
+            return 'Có' if value else 'Không'
+        if column == 'term_id' and str(value) in ('1', '2'):
+            return f'HK{value}'
+        if isinstance(value, float):
+            return f'{value:.{digits[column]}f}'.replace('.', ',')
+        return json.dumps(value, ensure_ascii=False, default=str) if isinstance(value, (dict, list)) else str(value)
+
+    return dict(columns=[labels.get(c) or LABELS.get(c) or c.replace('_', ' ').capitalize() for c in names],
+                rows=[[text(c, r.get(c)) for c in names] for r in rows],
+                scores=[i for i, c in enumerate(names) if c in SCORES])
+
+
+def _public(result):
+    """Only what a reader needs. No SQL, tokens, trace IDs, model names or tool steps."""
+    answer = result['answer']
+    value = dict(answer=BLOCKED if answer.startswith('🛑') else answer,
+                 tables=[_table(t) for t in result.get('tables') or [] if t.get('rows')],
+                 choices=result.get('choices') or [])
+    # A single figure that the answer already states needs no table.
+    value['tables'] = [t for t in value['tables'] if len(t['rows']) > 1 or len(t['columns']) > 1
+                       or not re.search(rf'(?<![\d.,]){re.escape(t["rows"][0][0])}(?![\d]|[.,]\d)', answer)]
+    if value['tables'] and result.get('trace_id'):
+        _TABLES[result['trace_id']] = value['tables']
+    return value
+
+
+def _request(user, session, message=''):
+    return console.ChatRequest(persona=user, session_id=session, message=message, debug_inspector=False,
+                               llm_api_key=os.getenv('WIDGET_API_KEY', ''))
+
+
+async def _ask(request, user, body, emit=None):
+    req = _request(user, body.session_id, body.message)
+    # The chat calls its tools through the console app, which stays inside this process.
+    inner = Request({**request.scope, 'app': console.app}, request.receive)
+    return _public(await console._dispatch_chat(inner, req, emit))
+
+
+def _history(user, session):
+    turns, messages = [], load_session_state(session, user)[0]
+    for asked, answered in zip(messages[::2], messages[1::2]):
+        shown = _public(dict(answer=answered['content'], choices=answered['meta'].get('choices')))
+        turns.append(dict(shown, message=asked['content'], tables=_TABLES.get(answered['trace_id'], [])))
+    return dict(context=user, turns=turns[-20:])
+
+
+def _event(kind, value):
+    return f'event: {kind}\ndata: {json.dumps(value, ensure_ascii=False)}\n\n'
+
+
+@app.post('/api/assistant/chat')
+async def chat(body: Chat | History, request: Request, user: str = Depends(current_user)):
+    live_schema._owner(request)  # Refuse requests sent from another site's page.
+    if isinstance(body, History):
+        return JSONResponse(await run_in_threadpool(_history, user, body.session_id), headers=HEADERS)
+    if not body.stream:
+        try:
+            return JSONResponse(dict(await _ask(request, user, body), context=user), headers=HEADERS)
+        except Exception:
+            raise HTTPException(502, FAILED) from None
+
+    async def events():
+        queue = asyncio.Queue()
+
+        async def progress(kind, data):
+            # Name the current step only. The rest of the console's events never leave the server.
+            if kind == 'thinking_step' and data.get('status') == 'running' and data.get('step_id') != 'ingress':
+                await queue.put(('status', {'text': str(data.get('label') or '')[:160]}))
+
+        async def work():
+            try:
+                result = await _ask(request, user, body, progress)
+                await queue.put(('delta', {'text': result['answer']}))
+                for table in result['tables']:
+                    await queue.put(('table', table))
+                if result['choices']:
+                    await queue.put(('choices', {'items': result['choices']}))
+                await queue.put(('done', {}))
+            except Exception:
+                await queue.put(('error', {'message': FAILED}))
+
+        task = asyncio.create_task(work())
+        try:
+            yield _event('start', {'context': user})
+            while True:
+                kind, value = await queue.get()
+                yield _event(kind, value)
+                if kind in ('done', 'error'):
+                    return
+        finally:
+            task.cancel()
+
+    return StreamingResponse(events(), media_type='text/event-stream', headers=HEADERS)
+
+
+class Next(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    session_id: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,96}$')
+    # Questions sent by accepting a suggestion, which say nothing about how this person writes.
+    picked: list[Annotated[str, Field(max_length=4000)]] = Field(default=[], max_length=40)
+
+
+@app.post('/api/assistant/next')
+async def following(body: Next, request: Request, user: str = Depends(current_user)):
+    """Text to offer in the question box. Null means there is no AI, so the page uses its samples."""
+    live_schema._owner(request)
+    messages = (await run_in_threadpool(load_session_state, body.session_id, user))[0]
+    model = schema_chat._model(_request(user, body.session_id))
+    text = await next_prompt.guess(messages, model, body.picked) if model else None
+    return JSONResponse({'text': text}, headers=HEADERS)
+
+
+@app.delete('/api/assistant/chat/{session}')
+def forget(request: Request, session: str = Path(pattern=r'^[a-zA-Z0-9_-]{1,96}$'), user: str = Depends(current_user)):
+    live_schema._owner(request)
+    for message in load_session_state(session, user)[0]:  # Refuses a chat of someone else.
+        _TABLES.pop(message['trace_id'], None)
+    clear_session(session)
+    return {'cleared': True}
+
+
+@app.get('/api/assistant/me')
+def me(user: str = Depends(current_user)):
+    person = PERSONA_BY_USERNAME[user]
+    return JSONResponse(dict(context=user, name=person.full_name, role=person.role_label), headers=HEADERS)
+
+
+@app.get('/static/{name:path}')
+def static(name: str):
+    if name not in STATIC:
+        raise HTTPException(404)
+    return FileResponse(STATIC[name], headers={'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache'})
+
+
+@app.get('/widget/v1/{name}')
+def asset(name: str):
+    if name not in ASSETS:
+        raise HTTPException(404)
+    content, kind = ASSETS[name]
+    return Response(content, media_type=kind, headers={'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache'})
+
+
+@app.get('/')
+def page():
+    return FileResponse(PAGES / 'chat.html')
+
+
+@app.get('/nhung-thu')
+def sample():
+    return FileResponse(PAGES / 'widget-demo.html')
+
+
+@app.get('/healthz')
+def healthy():
+    return {'ready': True}

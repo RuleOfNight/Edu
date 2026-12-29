@@ -77,15 +77,6 @@ textarea {
   inset: 0;
   z-index: -1;
 }
-/* Sparks of the blast fly in front of the page. */
-[data-scene="blast"] #backdrop {
-  z-index: auto;
-  pointer-events: none;
-}
-[data-scene="blast"] .chatRail,
-[data-scene="blast"] .chatPane {
-  position: relative;
-}
 
 /* Plain buttons of the chat */
 :where(
@@ -126,11 +117,6 @@ body:not(.withRail) :is(.chatRail, .railShade, .threadHeading) {
 @media (min-width: 901px) {
   .railShade {
     display: none;
-  }
-}
-@media (max-width: 900px) {
-  [data-scene="blast"] .chatRail {
-    position: absolute;
   }
 }
 .main-tabbar {
@@ -437,13 +423,10 @@ body:not(.withRail) :is(.chatRail, .railShade, .threadHeading) {
 }
 
 /* Start screen: a big word on the painted scenes, a question on paper. */
-.halo,
 .introAsk,
+[data-scene="brutal"] .introTitle,
 [data-scene="paper"] .introTitle {
   display: none;
-}
-:is([data-scene="aurora"], [data-scene="dawn"]) .halo {
-  display: block;
 }
 [data-scene="paper"] .introAsk {
   display: inline;
