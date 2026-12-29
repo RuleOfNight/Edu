@@ -7,6 +7,8 @@
   const input = $('input')
   const main = document.querySelector('main')
   let pending, reply, context, initialized = false
+  const bold = params.get('theme') === 'bold'
+  document.documentElement.classList.toggle('bold',bold)
   function post(data) {
     const value = {channel:'assistant:1',...data}
     if (!native) {
@@ -88,6 +90,36 @@
     if (text) markdown(el.body,text)
     else el.wait = node('div','Đang xử lý…','wait',el)
     return el
+  }
+  // What the assistant did, open while it works and folded once it is done.
+  function step(el, {id, state, text}) {
+    // "model" only announces the next step, which follows under its own id.
+    if (id === 'model' || !text) return
+    if (!el.steps) {
+      el.steps = document.createElement('details')
+      el.steps.className = 'steps live'
+      el.steps.open = true
+      el.steps.began = Date.now()
+      el.steps.items = new Map()
+      const head = node('summary','','',el.steps)
+      node('span','Các bước xử lý','',head)
+      head.append(icon('right'))
+      el.steps.list = node('ol','','',el.steps)
+      el.insertBefore(el.steps,el.body)
+    }
+    let item = el.steps.items.get(id)
+    if (!item) el.steps.items.set(id,item = node('li','','',el.steps.list))
+    item.className = state === 'running' ? 'run' : state === 'error' ? 'stop' : ''
+    item.textContent = text
+  }
+  function settle(el, failed) {
+    const box = el?.steps
+    if (!box?.classList.contains('live')) return
+    box.classList.remove('live')
+    box.querySelectorAll('.run').forEach(item => { item.className = failed ? 'stop' : '' })
+    const seconds = ((Date.now() - box.began) / 1000).toLocaleString('vi-VN',{maximumFractionDigits:1})
+    box.querySelector('summary span').textContent = `${failed ? 'Đã dừng sau' : 'Đã xử lý trong'} ${seconds} giây`
+    box.open = false
   }
   function suggestion(text, owner) {
     const button = node('button',text,'',owner)
@@ -184,6 +216,7 @@
     pending = null
     controls()
     document.body.classList.remove('loading')
+    settle(reply,!!error)
     if (error) {
       const el = reply || node('div','','msg',$('log'))
       el.wait?.remove()
@@ -212,7 +245,10 @@
       document.documentElement.classList.toggle('page',!!data.page)
       $('close').hidden = !!data.page
       $('resize').hidden = native || !!data.page
-      if (/^#[a-f0-9]{6}$/i.test(data.color)) document.documentElement.style.setProperty('--accent',data.color)
+      if (/^#[a-f0-9]{6}$/i.test(data.color)) {
+        document.documentElement.style.setProperty(bold ? '--pop' : '--accent',data.color)
+        if (/^#[a-f0-9]{6}$/i.test(data.onColor)) document.documentElement.style.setProperty('--on-pop',data.onColor)
+      }
       for (const text of (data.suggestions || []).slice(0,5)) {
         suggestion(text,$('choices'))
       }
@@ -262,6 +298,9 @@
       scrollDown()
     } else if (data.type === 'status') {
       if (!reply.source && payload.text) reply.wait.textContent = payload.text
+    } else if (data.type === 'step') {
+      step(reply,payload)
+      scrollDown()
     } else if (data.type === 'choices') {
       options(reply,payload.items)
       scrollDown()

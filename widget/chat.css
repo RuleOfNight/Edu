@@ -46,6 +46,23 @@ code{padding:1px 5px;border-radius:5px;background:var(--raised);font-size:.9em}
 .wait{width:fit-content;font-size:14px;color:transparent;background:linear-gradient(100deg,var(--muted) 38%,var(--ink) 50%,var(--muted) 62%) 0 0/250% 100%;background-clip:text;-webkit-background-clip:text;animation:sweep 1.8s linear infinite}
 @keyframes sweep{from{background-position:100% 0}to{background-position:-25% 0}}
 
+/* Steps */
+.steps{margin:0 0 12px;font-size:13.5px;color:var(--muted)}
+.steps summary{display:flex;align-items:center;gap:6px;width:fit-content;padding:4px 0;border-radius:6px;cursor:pointer;list-style:none}
+.steps summary::-webkit-details-marker{display:none}
+.steps summary svg{width:14px;height:14px;transition:transform .15s}
+.steps[open] summary svg{transform:rotate(90deg)}
+.steps ol{margin:6px 0 0;padding:0;list-style:none}
+.steps li{position:relative;padding:0 0 10px 20px}
+.steps li::before{content:"";position:absolute;left:3px;top:7px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:6.5px;top:18px;bottom:-4px;width:1px;background:var(--line)}
+.steps .run{color:var(--ink)}
+.steps .run::before{animation:pulse 1.1s ease-in-out infinite}
+.steps .stop::before{background:var(--low)}
+@keyframes pulse{50%{opacity:.25}}
+/* The steps already say what is happening. */
+.steps.live~.wait{display:none}
+
 /* Tables */
 .sheet{margin:14px 0 6px;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14px}
 .caption{display:flex;align-items:center;gap:10px;padding:12px 14px;font-size:13px;font-weight:600;border-bottom:1px solid var(--line)}
@@ -80,6 +97,33 @@ textarea::placeholder{color:var(--muted);opacity:.8}
 #send,#stop{flex:none;width:36px;height:36px;border-radius:10px;background:var(--accent);color:#fff}
 #send:hover:enabled,#stop:hover{background:var(--accent);filter:brightness(.8)}
 #stop i{width:11px;height:11px;border-radius:2px;background:currentColor}
+
+/* theme:'bold'. Flat color, thick dark lines and hard shadows, same as the full page. */
+.bold{--accent:#1b1c22;--pop:#ffd932;--on-pop:#1b1c22;--mint:#86e8bd;--surface:#f6f7f1;--raised:#fff3b8;--tint:#86e8bd;--ink:#1b1c22;--soft:#1b1c22;--muted:#5a5c66;--line:#1b1c2233;--edge:1.5px solid #1b1c22}
+.bold body{background:radial-gradient(#1b1c2214 1px,transparent 1.5px) 0 0/14px 14px var(--surface)}
+.bold header{padding:11px 10px 11px 18px;background:var(--pop);border-bottom:var(--edge)}
+.bold header *{color:var(--on-pop)}
+.bold header button:hover:enabled{background:#ffffff59}
+.bold #title{font-size:18px;letter-spacing:-.02em}
+.bold h1{width:fit-content;margin:14px auto 20px;padding:5px 16px 8px;rotate:-2deg;font-size:24px;background:var(--pop);color:var(--on-pop);border:var(--edge);border-radius:8px;box-shadow:4px 4px 0 var(--ink)}
+.bold #intro p{text-align:center}
+.bold :is(#choices,.options){display:grid;gap:11px;border:0}
+.bold :is(#choices,.options) button{padding:11px 14px;font-weight:600;background:#fff;border:var(--edge);border-radius:7px;box-shadow:3px 3px 0 var(--ink)}
+.bold :is(#choices,.options) button:hover:enabled{background:var(--mint)}
+.bold :is(#choices button,.options button,#send,#stop):active:enabled{translate:3px 3px;box-shadow:none}
+.bold .options{margin:14px 4px 4px 0}
+.bold .user{margin-right:4px;border:var(--edge);border-radius:8px;box-shadow:3px 3px 0 var(--ink)}
+.bold .steps li::before{left:2px;width:10px;height:10px;border:var(--edge);background:var(--mint)}
+.bold .steps .run::before{background:var(--pop)}
+.bold .steps .stop::before{background:var(--low)}
+.bold .sheet{margin:16px 5px 10px 0;background:#fff;border:var(--edge);border-radius:8px;box-shadow:4px 4px 0 var(--ink)}
+.bold .caption{border-bottom:var(--edge)}
+.bold th{font-size:13px;background:var(--pop);color:var(--on-pop)}
+.bold footer{padding:6px 18px 18px 14px}
+.bold form,.bold form:focus-within{background:#fff;border:var(--edge);border-radius:8px;box-shadow:4px 4px 0 var(--ink)}
+.bold :is(#send,#stop){border:var(--edge);border-radius:7px;background:var(--pop);color:var(--on-pop)}
+.bold :is(#send,#stop):hover:enabled{background:var(--pop);filter:none}
+.bold #send:disabled{background:#e7e8e2;color:var(--ink)}
 
 /* On phones the panel already fills the screen. */
 @media(max-width:600px) and (hover:none){#resize{display:none}}

@@ -51,7 +51,7 @@ AI chỉ đọc ClickHouse. `chat` không có địa chỉ PostgreSQL. Nó giữ
 
    ```html
    <script src="/widget/v1/assistant.js"></script>
-   <script>Assistant.mount({ title: 'LMS AI' })</script>
+   <script>Assistant.mount({ title: 'LMS AI', theme: 'bold' })</script>
    ```
 
 6. **Kiểm tra** `GET /healthz` trong container, rồi hỏi một câu đã biết đáp án.
