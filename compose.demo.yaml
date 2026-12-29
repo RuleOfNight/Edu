@@ -65,6 +65,8 @@ services:
       <<: *chat-env
       MCP_CLICKHOUSE_DEMO: "1"
       WIDGET_PERSONA: ${WIDGET_PERSONA:-gd_minhtri}
+      WIDGET_SWITCH_ACCOUNTS: ${WIDGET_SWITCH_ACCOUNTS:-0}
+      WIDGET_DAILY_QUESTIONS: ${WIDGET_DAILY_QUESTIONS:-100}
       WIDGET_API_KEY: ${WIDGET_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-kingofapi}
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
