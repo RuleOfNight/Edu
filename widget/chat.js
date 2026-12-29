@@ -6,7 +6,7 @@
   const origin = params.get('origin')
   const input = $('input')
   const main = document.querySelector('main')
-  let pending, reply, context, initialized = false
+  let pending, reply, context, opening, initialized = false
   const bold = params.get('theme') === 'bold'
   document.documentElement.classList.toggle('bold',bold)
   function post(data) {
@@ -190,6 +190,8 @@
     $('send').disabled = !input.value.trim() || !!pending
     $('send').hidden = pending?.type === 'send'
     $('stop').hidden = !$('send').hidden
+    $('past').hidden = native || !initialized
+    $('past').disabled = !!pending
     $('new').hidden = native || !initialized || !$('log').childElementCount
     input.style.height = 'auto'
     input.style.height = Math.min(168,input.scrollHeight) + 'px'
@@ -210,6 +212,40 @@
     input.value = ''
     request('send',text)
     scrollDown()
+  }
+  // The list covers the chat and gives it back unchanged when closed.
+  function showThreads(on) {
+    document.body.classList.toggle('past',on)
+    $('threads').hidden = !on
+    $('past').setAttribute('aria-expanded',String(on))
+    if (!on) scrollDown()
+  }
+  function when(at) {
+    const day = new Date(at), time = day.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})
+    return day.toDateString() === new Date().toDateString() ? `Hôm nay ${time}` : `${day.toLocaleDateString('vi-VN')} ${time}`
+  }
+  function threads({items,current}) {
+    const box = $('threads')
+    box.replaceChildren()
+    node('h2','Lịch sử trò chuyện','',box)
+    if (!items.length) node('p','Chưa có cuộc trò chuyện nào.','',box)
+    for (const {id,title,at} of items) {
+      const button = node('button','',id === current ? 'on' : '',box)
+      node('span',title,'',button)
+      node('small',id === current ? 'Đang mở' : when(at),'',button)
+      button.onclick = () => {
+        showThreads(false)
+        if (id === current || pending) return
+        post({type:'open',id})
+        opening = true
+        reply = null
+        $('log').replaceChildren()
+        intro(false)
+        request('history')
+      }
+    }
+    showThreads(true)
+    main.scrollTop = 0
   }
   function finish(error) {
     const old = pending
@@ -255,6 +291,7 @@
       request('history')
       return
     }
+    if (data.type === 'threads') { if (!pending) threads(data); return }
     if (!pending || data.request_id !== pending.request_id) return
     const payload = data.payload || {}
     if (data.type === 'start' || data.type === 'history') {
@@ -275,7 +312,9 @@
         tools(el)
         if (turn === payload.turns.at(-1)) options(el,turn.choices)
       }
-      intro(!payload.turns.length)
+      intro(!payload.turns.length && !opening)
+      if (opening && !payload.turns.length) node('div','Không còn nội dung của cuộc trò chuyện này.','msg error',$('log'))
+      opening = false
       finish()
       if (matchMedia('(pointer:fine)').matches) input.focus()
     } else if (data.type === 'error') {
@@ -324,7 +363,12 @@
     $('resize').setAttribute('aria-label',label)
     post({type:'resize',large})
   }
+  $('past').onclick = () => {
+    if (document.body.classList.contains('past')) showThreads(false)
+    else post({type:'threads'})
+  }
   $('new').onclick = () => {
+    showThreads(false)
     if (pending) post({type:'cancel',request_id:pending.request_id})
     post({type:'reset'})
     pending = reply = context = null

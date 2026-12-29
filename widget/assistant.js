@@ -21,6 +21,21 @@
       session = sessionStorage.getItem(storageKey) || uid()
       sessionStorage.setItem(storageKey, session)
     } catch { session = uid() }
+    // Chats this browser has had. Only the list lives here, the server keeps the words and checks the reader.
+    const listKey = storageKey + ':threads'
+    let reader
+    function threads() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(listKey))
+        return Array.isArray(saved) ? saved.filter(t => t && typeof t.id === 'string' && typeof t.title === 'string') : []
+      } catch { return [] }
+    }
+    function remember(id, title, asked) {
+      const all = threads(), old = all.find(t => t.id === id)
+      if (old && !asked) return
+      const item = {id,title:old?.title || String(title).slice(0,120),at:Date.now(),context:reader}
+      try { localStorage.setItem(listKey,JSON.stringify([item,...all.filter(t => t.id !== id)].slice(0,50))) } catch {}
+    }
     let frame, focus, pending, destroyed = false, opened = false, large = false
     const mobile = matchMedia('(max-width: 600px)')
     const launcher = document.createElement('button')
@@ -91,7 +106,16 @@
       const job = {id:data.request_id, controller:new AbortController()}
       pending = job
       const emit = (type, payload = {}) => {
-        if (pending === job && !destroyed) send({request_id:job.id,type,payload})
+        if (pending !== job || destroyed) return
+        if (type === 'start' || type === 'history') reader = payload.context
+        if (type === 'history') {
+          if (payload.turns?.length) remember(session,payload.turns[0].message)
+          else if (threads().some(t => t.id === session)) {
+            try { localStorage.setItem(listKey,JSON.stringify(threads().filter(t => t.id !== session))) } catch {}
+          }
+        }
+        if (type === 'done') remember(session,data.message,true)
+        send({request_id:job.id,type,payload})
       }
       try {
         const history = data.type === 'history'
@@ -145,6 +169,19 @@
       if (data.type === 'resize') {
         large = !!data.large
         return resize()
+      }
+      const mine = () => threads().filter(t => t.context === reader)
+      if (data.type === 'threads') {
+        send({type:'threads',current:session,items:mine().map(({id,title,at}) => ({id,title,at}))})
+        return
+      }
+      if (data.type === 'open') {
+        if (!mine().some(t => t.id === data.id)) return
+        pending?.controller.abort()
+        pending = null
+        session = data.id
+        try { sessionStorage.setItem(storageKey, session) } catch {}
+        return
       }
       if (data.type === 'reset') {
         pending?.controller.abort()

@@ -23,7 +23,7 @@ header{display:flex;align-items:center;gap:2px;padding:10px 10px 10px 18px;borde
 header button{width:40px;height:40px;color:var(--soft)}
 #title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-#log,#intro{max-width:760px;margin:0 auto}
+#log,#intro,#threads{max-width:760px;margin:0 auto}
 
 /* Start screen */
 h1{margin:12px 0 6px;font-size:23px;font-weight:600;line-height:1.3;letter-spacing:-.01em;text-wrap:balance}
@@ -32,6 +32,15 @@ h1{margin:12px 0 6px;font-size:23px;font-weight:600;line-height:1.3;letter-spaci
 #choices button+button,.options button+button{border-top:1px solid var(--line)}
 #choices svg,.options svg{width:16px;color:var(--muted)}
 .options{margin-top:12px;border-top:1px solid var(--line)}
+
+/* Earlier chats */
+.past :is(#log,#intro,footer){display:none}
+#past[aria-expanded=true]{background:var(--raised)}
+#threads h2{margin:4px 0 12px;font-size:18px;font-weight:600}
+#threads p{color:var(--muted)}
+#threads button{display:block;width:100%;padding:11px 8px;border-radius:0;border-bottom:1px solid var(--line);text-align:left}
+#threads button span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#threads button small{color:var(--muted);font-size:12.5px}
 
 /* Messages */
 .msg{overflow-wrap:anywhere;margin:0 0 28px}
@@ -111,6 +120,11 @@ textarea::placeholder{color:var(--muted);opacity:.8}
 .bold :is(#choices,.options) button{padding:11px 14px;font-weight:600;background:#fff;border:var(--edge);border-radius:7px;box-shadow:3px 3px 0 var(--ink)}
 .bold :is(#choices,.options) button:hover:enabled{background:var(--mint)}
 .bold :is(#choices button,.options button,#send,#stop):active:enabled{translate:3px 3px;box-shadow:none}
+.bold #past[aria-expanded=true]{background:#ffffff80}
+.bold #threads button{width:calc(100% - 4px);margin-bottom:11px;padding:9px 14px;background:#fff;border:var(--edge);border-radius:7px;box-shadow:3px 3px 0 var(--ink)}
+.bold #threads button span{font-weight:600}
+.bold #threads button:hover:enabled{background:var(--mint)}
+.bold #threads .on{background:var(--raised)}
 .bold .options{margin:14px 4px 4px 0}
 .bold .user{margin-right:4px;border:var(--edge);border-radius:8px;box-shadow:3px 3px 0 var(--ink)}
 .bold .steps li::before{left:2px;width:10px;height:10px;border:var(--edge);background:var(--mint)}

@@ -12,7 +12,6 @@ import re
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from cachetools import TTLCache
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -21,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend import app as console, live_schema, schema_chat
 from backend.chat_host import next_prompt
-from backend.chat_host.llm_agent import clear_session, load_session_state
+from backend.chat_host.llm_agent import clear_session, load_session_state, load_tables, save_tables
 from backend.config import BASE_DIR, SCHOOL_SESSION
 from backend.school_accounts import accounts
 from sdk.assistant_lite import Chat, History, _load_widget
@@ -54,8 +53,6 @@ STATIC |= {f'fonts/{path.name}': path for path in (PAGES / 'fonts').glob('*.woff
 HEADERS = {'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'}
 FAILED = 'Chưa trả lời được câu này. Bạn thử lại nhé.'
 BLOCKED = 'Tài khoản này chưa được cấp quyền xem dữ liệu.'
-# Saved chats keep no table rows, so recent ones stay here for a page reload.
-_TABLES: TTLCache = TTLCache(maxsize=1000, ttl=4 * 3600)
 
 
 def current_user(request: Request) -> str:
@@ -138,8 +135,6 @@ def _public(result):
     # One row of totals next to a real list is the model checking itself, not the answer.
     if any(len(t['rows']) > 1 for t in value['tables']):
         value['tables'] = [t for t in value['tables'] if len(t['rows']) > 1]
-    if value['tables'] and result.get('trace_id'):
-        _TABLES[result['trace_id']] = value['tables']
     return value
 
 
@@ -155,16 +150,21 @@ async def _ask(request, user, body, emit=None):
     # One server-side session per reader and chat, so its verified scope can be reused.
     token = SCHOOL_SESSION.set(f'{user}:{body.session_id}')
     try:
-        return _public(await console._dispatch_chat(inner, req, emit))
+        result = await console._dispatch_chat(inner, req, emit)
+        value = _public(result)
+        if value['tables'] and result.get('trace_id'):
+            await run_in_threadpool(save_tables, body.session_id, result['trace_id'], value['tables'])
+        return value
     finally:
         SCHOOL_SESSION.reset(token)
 
 
 def _history(user, session):
     turns, messages = [], load_session_state(session, user)[0]
+    tables = load_tables(session)
     for asked, answered in zip(messages[::2], messages[1::2]):
         shown = _public(dict(answer=answered['content'], choices=answered['meta'].get('choices')))
-        turns.append(dict(shown, message=asked['content'], tables=_TABLES.get(answered['trace_id'], [])))
+        turns.append(dict(shown, message=asked['content'], tables=tables.get(answered['trace_id'], [])))
     return dict(context=user, turns=turns[-20:])
 
 
@@ -240,8 +240,7 @@ async def following(body: Next, request: Request, user: str = Depends(current_us
 @app.delete('/api/assistant/chat/{session}')
 def forget(request: Request, session: str = Path(pattern=r'^[a-zA-Z0-9_-]{1,96}$'), user: str = Depends(current_user)):
     live_schema._owner(request)
-    for message in load_session_state(session, user)[0]:  # Refuses a chat of someone else.
-        _TABLES.pop(message['trace_id'], None)
+    load_session_state(session, user)  # Refuses a chat of someone else.
     clear_session(session)
     return {'cleared': True}
 

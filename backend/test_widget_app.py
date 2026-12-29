@@ -52,7 +52,6 @@ class WidgetAppTests(TestCase):
             change.start()
             self.addCleanup(change.stop)
         llm_agent._init_chat_db()
-        widget_app._TABLES.clear()
         self.web = TestClient(widget_app.app)
 
     def test_answer_history_and_nothing_else(self):
@@ -111,7 +110,15 @@ class WidgetAppTests(TestCase):
         self.assertEqual(len(self.web.post(URL, json=dict(session_id='s1', history=True)).json()['turns']), 1)
         self.assertEqual(self.web.delete(URL + '/s1').status_code, 200)
         self.assertEqual(self.web.post(URL, json=dict(session_id='s1', history=True)).json()['turns'], [])
-        self.assertFalse(widget_app._TABLES)
+        self.assertEqual(llm_agent.load_tables('s1'), {})
+
+    def test_tables_survive_a_restart_and_stay_with_their_reader(self):
+        self.web.post(URL, json=ASK)
+        old = dict(session_id='s1', history=True)
+        with TestClient(widget_app.app) as restarted:
+            self.assertEqual(restarted.post(URL, json=old).json()['turns'][0]['tables'][0]['rows'], [['10A2', '6,12']])
+            with patch.dict(os.environ, WIDGET_PERSONA='gv_quochung'):
+                self.assertEqual(restarted.post(URL, json=old).status_code, 403)
 
     def test_console_is_not_published(self):
         for path in ('/api/bootstrap', '/api/persona/gd_minhtri/jwt', '/api/explorer/postgres/tables', '/api/packets',

@@ -92,12 +92,37 @@ def _init_chat_db() -> None:
             )
             """
         )
+        # The tables a reader saw, already formatted. The model never reads them back.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS chat_tables (trace_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tables_json TEXT NOT NULL)"
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS chat_tables_session ON chat_tables (session_id)")
         conn.commit()
     finally:
         conn.close()
 
 
 _init_chat_db()
+
+
+def save_tables(session_id: str, trace_id: str, tables: list[dict[str, Any]]) -> None:
+    conn = sqlite3.connect(CHAT_SQLITE_PATH)
+    try:
+        conn.execute("INSERT OR REPLACE INTO chat_tables VALUES (?, ?, ?)",
+                     [trace_id, session_id, json.dumps(tables, ensure_ascii=False)])
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def load_tables(session_id: str) -> dict[str, list[dict[str, Any]]]:
+    """By trace ID. Read them only next to messages from load_session_state, which checks the reader."""
+    conn = sqlite3.connect(CHAT_SQLITE_PATH)
+    try:
+        rows = conn.execute("SELECT trace_id, tables_json FROM chat_tables WHERE session_id = ?", [session_id])
+        return {trace_id: json.loads(tables) for trace_id, tables in rows}
+    finally:
+        conn.close()
 
 
 def load_session_state(session_id: str, username: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -198,6 +223,7 @@ def clear_session(session_id: str) -> None:
     conn = sqlite3.connect(CHAT_SQLITE_PATH)
     try:
         conn.execute("DELETE FROM chat_messages WHERE session_id = ?", [session_id])
+        conn.execute("DELETE FROM chat_tables WHERE session_id = ?", [session_id])
         conn.execute("DELETE FROM chat_sessions WHERE session_id = ?", [session_id])
         conn.commit()
     finally:
