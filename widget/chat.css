@@ -46,20 +46,108 @@ header [aria-expanded=true]{background:var(--raised)}
 #threads .person{display:flex;justify-content:flex-start;gap:12px}
 .person i{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:var(--tint);font-size:13px;font-style:normal;font-weight:600}
 .person div{min-width:0}
-#switching{position:fixed;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:8px;padding:24px;text-align:center;background:var(--surface);animation:appear .25s ease-out}
-#face{position:relative;display:grid;place-items:center;width:88px;height:88px;margin-bottom:12px;border-radius:50%;font-size:25px;font-weight:600}
-#face::before,#face::after{content:"";position:absolute;inset:0;border-radius:50%;border:3px solid var(--line)}
-#face::after{border-color:var(--accent) transparent transparent;animation:turn .9s linear infinite}
-#switch-name{font-size:18px}
-#switch-line{min-height:24px;margin:0;color:var(--muted)}
-#switch-line span{display:block;animation:rise .3s ease-out}
-#bar{width:240px;max-width:70vw;height:4px;margin-top:8px;overflow:hidden;border-radius:9px;background:var(--line)}
-#bar i{display:block;width:0;height:100%;background:var(--accent);transition:width .7s ease}
-#switching.ready #face::after{border-color:#22a06b;animation:none}
-#switching.failed #face::after{border-color:var(--low);animation:none}
-@keyframes turn{to{rotate:1turn}}
-@keyframes appear{from{opacity:0}}
-@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+#switching {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--bg, var(--surface)) 78%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  backdrop-filter: blur(22px) saturate(1.2);
+  animation: switchIn 0.6s ease-out;
+  transition: opacity 0.6s ease;
+}
+#switching[hidden] {
+  display: none;
+}
+#switching.leave {
+  opacity: 0;
+}
+#switch-line {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#wheel {
+  position: relative;
+  width: 100%;
+  height: 230px;
+  overflow: hidden;
+  -webkit-mask: linear-gradient(transparent, #000 38% 62%, transparent);
+  mask: linear-gradient(transparent, #000 38% 62%, transparent);
+}
+#wheel ol {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#wheel li {
+  width: fit-content;
+  max-width: min(520px, 84vw);
+  margin: 0 auto;
+  padding: 9px 0;
+  font-size: 17px;
+  line-height: 1.5;
+  letter-spacing: 0.005em;
+  text-wrap: balance;
+  opacity: 0;
+  filter: blur(3px);
+  scale: 0.94;
+  transition: opacity 0.7s ease, filter 0.7s ease, scale 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#wheel .near {
+  opacity: 0.2;
+  filter: blur(0.8px);
+}
+#wheel .on {
+  --dim: color-mix(in srgb, var(--ink) 42%, transparent);
+  opacity: 1;
+  filter: none;
+  scale: 1;
+  color: transparent;
+  background: linear-gradient(100deg, var(--dim) 40%, var(--ink) 50%, var(--dim) 60%) 100% 0 / 280% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: switchShine 2.1s linear infinite;
+}
+:is(#switching.ready, #switching.failed) .on {
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
+  background: none;
+  animation: none;
+}
+@keyframes switchIn {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes switchShine {
+  to {
+    background-position: -20% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #switching,
+  #wheel ol,
+  #wheel li {
+    animation: none;
+    transition: none;
+  }
+  #wheel .on {
+    color: var(--dim);
+    background: none;
+  }
+}
 
 /* Messages */
 .msg{overflow-wrap:anywhere;margin:0 0 28px}
@@ -144,10 +232,7 @@ textarea::placeholder{color:var(--muted);opacity:.8}
 .bold #threads button span{font-weight:600}
 .bold #threads button:hover:enabled{background:var(--mint)}
 .bold #threads .on{background:var(--raised)}
-.bold #face{background:var(--pop);color:var(--on-pop)}
 .bold .person i{border:var(--edge)}
-.bold #bar{height:14px;background:#fff;border:var(--edge);box-shadow:3px 3px 0 var(--ink)}
-.bold #bar i{background:var(--pop)}
 .bold .options{margin:14px 4px 4px 0}
 .bold .user{margin-right:4px;border:var(--edge);border-radius:8px;box-shadow:3px 3px 0 var(--ink)}
 .bold .steps li::before{left:2px;width:10px;height:10px;border:var(--edge);background:var(--mint)}

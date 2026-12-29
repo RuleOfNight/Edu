@@ -383,6 +383,9 @@
     "Đang khoanh vùng dữ liệu được xem", "Đang cài đặt môi trường cho bạn", "Chờ một chút",
   ];
 
+  // Uneven on purpose. Equal steps look like a slideshow.
+  const PACE = [950, 750, 900, 800, 1000, 700];
+
   async function enter(person) {
     user = person;
     $("profile-name").textContent = person.name;
@@ -399,17 +402,17 @@
     $("account-dialog").close();
     if (person.context === user?.context) return;
     cancel();
-    const screen = $("switching"), line = $("switch-line");
-    $("switch-face").textContent = initials(person.name);
-    $("switch-name").textContent = person.name;
+    const screen = $("switching"), lines = $("switch-lines");
+    lines.replaceChildren(...CHECKS.map((text) => el("li", "", text)));
     screen.className = "switching";
     screen.hidden = false;
     document.querySelectorAll("#rail, #chat-pane").forEach((part) => { part.inert = true; });
-    const say = (text) => {
-      line.textContent = text;
-      line.classList.remove("in");
-      void line.offsetWidth;
-      line.classList.add("in");
+    // The current line sits in the middle. Earlier ones drift up and fade.
+    const show = (at) => {
+      [...lines.children].forEach((item, i) => { item.className = i === at ? "on" : Math.abs(i - at) === 1 ? "near" : ""; });
+      const item = lines.children[at];
+      lines.style.transform = `translateY(${-(item.offsetTop + item.offsetHeight / 2)}px)`;
+      $("switch-line").textContent = item.textContent;
     };
     let result, problem = "Chưa chuyển được tài khoản. Bạn thử lại nhé.";
     const work = fetch("/api/assistant/account", {
@@ -420,19 +423,19 @@
       if (response.ok) result = data;
       else if (typeof data.detail === "string") problem = data.detail;
     }).catch(() => {});
-    for (const [at, text] of CHECKS.entries()) {
-      say(text);
-      $("switch-bar").style.width = `${((at + 1) / (CHECKS.length + 1)) * 100}%`;
-      await pause(750);
+    for (const at of CHECKS.keys()) {
+      show(at);
+      await pause(PACE[at]);
     }
     await work;
-    $("switch-bar").style.width = "100%";
+    lines.append(el("li", "", result ? `Sẵn sàng. Bạn đang xem ${result.reach}` : problem));
     screen.classList.add(result ? "ready" : "failed");
-    say(result ? `Xong. Phạm vi: ${result.reach}` : problem);
+    show(CHECKS.length);
     if (result) await enter(result);
-    await pause(result ? 1100 : 2200);
+    await pause(result ? 1300 : 2400);
+    screen.classList.add("leave");
+    await pause(600);
     screen.hidden = true;
-    $("switch-bar").style.width = "0";
     document.querySelectorAll("#rail, #chat-pane").forEach((part) => { part.inert = false; });
     updateComposer();
     // Other tabs would keep showing the previous account.

@@ -112,11 +112,9 @@
     <h3>Chuyển tài khoản<button type="button" data-close-dialog aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></h3>
     <div id="account-list"></div>
   </dialog>
-  <div class="switching" id="switching" role="status" hidden>
-    <div class="switchFace"><span id="switch-face"></span></div>
-    <strong id="switch-name"></strong>
-    <p id="switch-line"></p>
-    <div class="switchBar"><i id="switch-bar"></i></div>
+  <div class="switching" id="switching" hidden>
+    <p class="switchSaid" id="switch-line" role="status"></p>
+    <div class="switchWheel" aria-hidden="true"><ol id="switch-lines"></ol></div>
   </div>
   <dialog class="threadDialog" id="thread-dialog" aria-label="Quản lý cuộc trò chuyện"></dialog>
 

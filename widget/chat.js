@@ -273,28 +273,35 @@
     'Đang xác minh thông tin người dùng', 'Đang đối chiếu phiên người dùng', 'Đang đọc bảng phân quyền',
     'Đang khoanh vùng dữ liệu được xem', 'Đang cài đặt môi trường cho bạn', 'Chờ một chút',
   ]
+  // Uneven on purpose. Equal steps look like a slideshow.
+  const PACE = [950,750,900,800,1000,700]
   // The server checks the token, the permission table and the row policies while the lines run.
   async function change(person) {
     const wait = ms => new Promise(done => setTimeout(done,ms))
-    const say = text => $('switch-line').replaceChildren(Object.assign(document.createElement('span'),{textContent:text}))
-    const bar = document.querySelector('#bar i')
-    $('face').textContent = initials(person.name)
-    $('switch-name').textContent = person.name
+    const lines = $('switch-lines')
+    lines.replaceChildren()
+    for (const text of CHECKS) node('li',text,'',lines)
+    // The current line sits in the middle. Earlier ones drift up and fade.
+    const show = at => {
+      [...lines.children].forEach((item,i) => { item.className = i === at ? 'on' : Math.abs(i - at) === 1 ? 'near' : '' })
+      const item = lines.children[at]
+      lines.style.transform = `translateY(${-(item.offsetTop + item.offsetHeight / 2)}px)`
+      $('switch-line').textContent = item.textContent
+    }
     $('switching').className = ''
     $('switching').hidden = false
     for (const el of [document.querySelector('header'),main,document.querySelector('footer')]) el.inert = true
     const answered = new Promise(done => { switching = done })
     post({type:'switch',username:person.context})
-    for (const [at,text] of CHECKS.entries()) {
-      say(text)
-      bar.style.width = (at + 1) / (CHECKS.length + 1) * 100 + '%'
-      await wait(750)
+    for (const at of CHECKS.keys()) {
+      show(at)
+      await wait(PACE[at])
     }
     const result = await answered
     switching = null
-    bar.style.width = '100%'
+    node('li',result.person ? `Sẵn sàng. Bạn đang xem ${result.person.reach}` : result.message,'',lines)
     $('switching').className = result.person ? 'ready' : 'failed'
-    say(result.person ? `Xong. Phạm vi: ${result.person.reach}` : result.message)
+    show(CHECKS.length)
     if (result.person) {
       $('log').replaceChildren()
       reply = context = null
@@ -302,9 +309,10 @@
       intro(true)
       request('history')
     }
-    await wait(result.person ? 1100 : 2200)
+    await wait(result.person ? 1300 : 2400)
+    $('switching').classList.add('leave')
+    await wait(600)
     $('switching').hidden = true
-    bar.style.width = '0'
     for (const el of [document.querySelector('header'),main,document.querySelector('footer')]) el.inert = false
     controls()
   }
