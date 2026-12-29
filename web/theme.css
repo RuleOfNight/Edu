@@ -55,7 +55,7 @@
 /* "Tối giản": warm paper, one serif voice, no scenery. */
 [data-scene="paper"] {
   --column: 700px;
-  --serif: "Newsreader Variable", Georgia, serif;
+  --serif: "Newsreader Variable", "Times New Roman", serif;
   --bg: #faf9f5;
   --surface: #ffffff;
   --raised: #f1efe7;
