@@ -10,6 +10,7 @@ from backend.config import LLM_FALLBACK_MODELS
 log = logging.getLogger(__name__)
 PATIENCE = 20    # Longest wait for a model to come back, in seconds.
 DEADLINE = 75    # No new attempt for one step after this.
+SLOW = 4         # A usual step takes about a second. After this long, ask another model as well.
 _resting: dict[tuple[int, str], float] = {}   # (key, model) -> when it can be asked again.
 _failures: dict[tuple[int, str], int] = {}
 
@@ -53,23 +54,37 @@ def rest(api_key, name, code, details=''):
 
 
 async def generate(client, api_key, first, **request):
-    """One reply from the first model that can give it. Any of them can continue the same conversation."""
+    """The first reply any model gives. Each of them can continue the same conversation."""
     from google.genai import errors
-    names, started, failure = order(first), time.monotonic(), None
-    while True:
-        name, wait = pick(api_key, names)
-        if failure and (wait > PATIENCE or time.monotonic() - started + wait > DEADLINE):
-            raise failure
-        await asyncio.sleep(min(wait, PATIENCE))
-        try:
-            reply = await asyncio.to_thread(client.models.generate_content, model=name, **request)
-        except errors.APIError as exc:
-            if not rest(api_key, name, exc.code, exc.details):
-                raise
-            failure = exc
-        except httpx.TransportError as exc:
-            rest(api_key, name, None)
-            failure = exc
-        else:
-            worked(api_key, name)
-            return reply
+    names, started, failure, running = order(first), time.monotonic(), None, {}
+    try:
+        while True:
+            free = [name for name in names if name not in running.values()]
+            name, wait = pick(api_key, free) if free else (None, 0)
+            if not running:
+                if failure and (wait > PATIENCE or time.monotonic() - started + wait > DEADLINE):
+                    raise failure
+                await asyncio.sleep(min(wait, PATIENCE))
+                wait = 0
+            if name and not wait and len(running) < 3:
+                running[asyncio.ensure_future(client.aio.models.generate_content(model=name, **request))] = name
+            done, _ = await asyncio.wait(running, timeout=SLOW, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                name = running.pop(task)
+                try:
+                    reply = task.result()
+                except errors.APIError as exc:
+                    if not rest(api_key, name, exc.code, exc.details):
+                        raise
+                    failure = exc
+                except (httpx.TransportError, OSError, TimeoutError) as exc:
+                    rest(api_key, name, None)
+                    failure = exc
+                else:
+                    worked(api_key, name)
+                    for slow in running.values():   # The next steps start with the model that did reply.
+                        rest(api_key, slow, None)
+                    return reply
+    finally:
+        for task in running:
+            task.cancel()

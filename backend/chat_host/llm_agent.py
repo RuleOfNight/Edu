@@ -767,6 +767,8 @@ async def handle_chat_request(
     if access:
         scope_note += '\nSource access (applies to named views only):\n' + access
     active_system_prompt = get_system_prompt_prefix(allowed_vtables)
+    if persona.role_code in internals.OVERVIEW_ROLES:
+        active_system_prompt += '\n' + internals.OVERVIEW_RULE
 
     # Reuse only matching session, model, scope and conversation.
     # Keep accents and the previous answer: a follow-up can refer to either side of the exchange.
@@ -859,8 +861,9 @@ async def handle_chat_request(
     await verify_turn()
     turn = REVIEW.set(review)
     try:
-        if internals.asks(message):  # Certain cases never reach the model.
-            answer, tool_steps, usage = internals.refusal(message), [], {}
+        kinds = internals.overview(message, persona.role_code, allowed_vtables)
+        if kinds or internals.asks(message):  # Certain cases never reach the model.
+            answer, tool_steps, usage = kinds or internals.refusal(message), [], {}
         else:
             answer, tool_steps, usage = await run_model(
                 provider=provider, invoke=invoke, compact=compact,

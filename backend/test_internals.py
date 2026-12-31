@@ -32,6 +32,21 @@ class InternalsTests(TestCase):
             with self.subTest(allowed=text):
                 self.assertFalse(internals.asks(text))
 
+    def test_the_director_hears_which_kinds_of_data_exist(self):
+        tables = list(internals.registry.VIRTUAL_TABLES)
+        self.assertEqual(set(internals._KINDS), set(tables))
+        for text in ('Cho tôi thông tin về bảng dữ liệu', 'Có những bảng dữ liệu nào?', 'Hệ thống có những dữ liệu gì?',
+                     'trong db có những bảng nào', 'what kinds of data do you have', 'can you show me your tables'):
+            with self.subTest(text):
+                answer = internals.overview(text, 'GROUP_DIRECTOR', tables)
+                self.assertEqual(answer.count('\n- '), len(tables))
+                self.assertEqual(internals._names(answer), set())
+                self.assertEqual(internals.overview(text, 'TEACHER', tables), '')
+        self.assertNotIn('Điểm từng môn', internals.overview('Có những bảng dữ liệu nào?', 'GROUP_DIRECTOR', ['org_hierarchy']))
+        for text in (*ALLOWED, 'Lập các bảng dữ liệu điểm theo lớp', 'Có dữ liệu điểm học kỳ 2 chưa?'):
+            with self.subTest(text):
+                self.assertEqual(internals.overview(text, 'GROUP_DIRECTOR', tables), '')
+
     def test_answers(self):
         self.assertTrue(internals.leaks('Có các bảng `subject_scores` và v_homeroom_eval.'))
         self.assertTrue(internals.leaks('Columns: student_id, term_avg'))

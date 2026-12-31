@@ -14,7 +14,7 @@ Bản demo gồm trang chat, widget, ClickHouse và dữ liệu mẫu, chạy b�
 
    `LLM_PROVIDER` nhận `anthropic`, `openai`, `gemini` hoặc `kingofapi`.
 
-   Riêng Gemini có thể xoay tua nhiều model. Khi model chính hết lượt, quá tải hoặc không trả lời trong 30 giây, hệ thống chuyển sang model kế tiếp rồi tự quay lại sau:
+   Riêng Gemini có thể xoay tua nhiều model. Khi model chính hết lượt hoặc quá tải, hệ thống chuyển sang model kế tiếp rồi tự quay lại sau. Model im quá 4 giây thì hệ thống hỏi thêm model kế tiếp và lấy câu trả lời đến trước:
 
    ```
    LLM_PROVIDER=gemini

@@ -15,10 +15,16 @@ class Client:
     """Each model answers, or fails with what its queue holds."""
 
     def __init__(self, **failures):
-        self.failures, self.asked, self.models = failures, [], self
+        self.failures, self.asked, self.silent, self.stopped = failures, [], (), []
+        self.aio = self.models = self
 
-    def generate_content(self, *, model, contents):
+    async def generate_content(self, *, model, contents):
         self.asked.append(model)
+        if model in self.silent:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                self.stopped.append(model)
         queue = self.failures.get(model, [])
         if queue:
             raise queue.pop(0)
@@ -87,6 +93,19 @@ class GeminiModelsTest(unittest.TestCase):
 
     def test_suggestions_spare_the_main_model(self):
         self.assertEqual((models.order('a'), models.order('b'), models.order('a', spare=True)), (['a', 'b', 'c'], ['b', 'c'], ['b', 'c', 'a']))
+
+
+class SilentModelTest(unittest.TestCase):
+    def test_another_model_answers_and_goes_first_next_time(self):
+        models._resting.clear(), models._failures.clear()
+        client = Client()
+        client.silent = ('a', 'b')
+        with patch.object(models, 'LLM_FALLBACK_MODELS', ('b', 'c')), patch.object(models, 'SLOW', 0.02), patch.object(models.log, 'warning'):
+            for asked in (['a', 'b', 'c'], ['c']):
+                client.asked = []
+                self.assertEqual(asyncio.run(models.generate(client, 'key', 'a', contents='hi')), 'c:hi')
+                self.assertEqual(client.asked, asked)
+        self.assertEqual(sorted(client.stopped), ['a', 'b'])   # Not left running.
 
 
 if __name__ == '__main__':
